@@ -1,0 +1,34 @@
+name: Bug hunter tests
+on:
+  push:
+    paths:
+      - 'bug-hunter-skill/**'
+      - '.github/workflows/bug-hunter-tests.yml'
+  pull_request:
+    paths:
+      - 'bug-hunter-skill/**'
+      - '.github/workflows/bug-hunter-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    # ubuntu-26.04 (ubuntu-latest) has no Python 3.9 build; 3.9 is the supported floor.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.13']
+    defaults:
+      run:
+        working-directory: bug-hunter-skill
+    steps:
+      # v6.0.3+ is required to check out this SHA-256 repository.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
