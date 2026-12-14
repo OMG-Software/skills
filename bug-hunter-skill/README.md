@@ -1,6 +1,6 @@
 # bug-hunter-skill v2.0.0
 
-A whole-codebase agent skill for finding existing defects across correctness, security, memory, concurrency, reliability, data integrity, performance, compatibility, operations, architecture and verification. Not a PR review or security-only audit. Inspired by [code-change-review-skill](https://github.com/OMG-Software/code-change-review-skill) and the investigation discipline of [adversarial-code-audit-skill](https://github.com/OMG-Software/adversarial-code-audit-skill), with independent general-purpose instructions and no runtime dependency on either.
+A whole-codebase agent skill for finding existing defects across correctness, security, memory, concurrency, reliability, data integrity, performance, compatibility, operations, architecture and verification. Not a PR review or security-only audit. Inspired by [code-change-review-skill](../code-change-review-skill/) and the investigation discipline of [adversarial-code-audit-skill](../adversarial-code-audit-skill/) (both in this repository), with independent general-purpose instructions and no runtime dependency on either.
 
 ## Install and invoke
 
@@ -53,8 +53,8 @@ skill/bug-hunter/
     core.md, coverage.md, investigation.md, verification.md, reporting.md
     execution.md, orchestration.md, run-state.md
   scripts/            # inventory, coverage, run-state validation/export
- tests/                # helper and packaging tests
- evaluations/                # manual behavioural scenarios and negative controls
+tests/                # helper and packaging tests
+evaluations/          # manual behavioural scenarios and negative controls
 ../.github/workflows/bug-hunter-tests.yml  # monorepo CI
 ```
 

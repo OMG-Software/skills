@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Score manually adjudicated code-review findings against evals/cases.json."""
+"""Score manually adjudicated code-review findings against evaluations/cases.json."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ import sys
 
 # Do not accept filesystem paths from CLI/LLM arguments. Only this fixed, versioned
 # repository corpus is opened; caller-supplied predictions are read as JSON data on stdin.
-CASES_PATH = Path(__file__).resolve().parent.parent / "evals" / "cases.json"
+CASES_PATH = Path(__file__).resolve().parent.parent / "evaluations" / "cases.json"
 
 
 def score(cases: list[dict], predictions: dict[str, list[str]]) -> dict:
