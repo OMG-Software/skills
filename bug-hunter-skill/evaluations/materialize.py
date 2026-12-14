@@ -1,6 +1,7 @@
 """Create a blind fixture without executing repository code or exposing its rubric."""
 import argparse
 import json
+import shutil
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 
@@ -39,11 +40,16 @@ def materialize(case, destination):
                 raise ValueError(f"File/directory collision: {key}")
     destination = Path(destination)
     destination.mkdir(parents=False, exist_ok=False)
-    for raw, content in paths.items():
-        path = destination / raw
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("x", encoding="utf-8", newline="\n") as f:
-            f.write(content)
+    try:
+        for raw, content in paths.items():
+            path = destination / raw
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("x", encoding="utf-8", newline="\n") as f:
+                f.write(content)
+    except BaseException:
+        # All or nothing: remove only the directory this call created.
+        shutil.rmtree(destination, ignore_errors=True)
+        raise
     return destination
 
 

@@ -23,6 +23,13 @@ NAMES = {'python': 'pyproject.toml setup.py setup.cfg requirements.txt pipfile p
          'ruby': 'gemfile gemfile.lock rakefile', 'php': 'composer.json composer.lock', 'swift': 'package.swift package.resolved podfile',
          'infrastructure': 'dockerfile containerfile jenkinsfile chart.yaml kustomization.yaml docker-compose.yml compose.yaml build.bazel workspace',
          'instructions': 'agents.md claude.md skill.md'}
+# Unambiguous infrastructure directories match at any depth; generic names (e.g. a UI "charts" folder) only at top level.
+INFRA_DIRS = {'.circleci', 'k8s', 'kubernetes', 'helm', 'kustomize'}
+INFRA_PREFIXES = ('.github/workflows/', '.github/actions/', 'charts/', 'manifests/', 'deploy/', 'deployment/', 'deployments/')
+VENDOR_DIRS = {'vendor', 'vendored', 'node_modules', 'third_party', 'third-party', 'thirdparty'}
+# Inherited repository-location variables would make git ignore -C and inspect another repository.
+GIT_LOCATION_VARS = ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY',
+                     'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_PREFIX', 'GIT_NAMESPACE')
 DOMAINS = {
     'web-api': 'api route router controller http grpc rest graphql endpoint middleware websocket',
     'identity-crypto-privacy': 'auth authn authz identity login token session crypto secret permission acl privacy tenant oauth oidc saml tls',
@@ -37,7 +44,8 @@ DOMAINS = {
 
 
 def git(root, *args):
-    return subprocess.run(['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '--no-pager', '--no-optional-locks', '-C', str(root), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_VARS}
+    return subprocess.run(['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '--no-pager', '--no-optional-locks', '-C', str(root), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env).stdout
 
 
 def route(path):
@@ -45,11 +53,12 @@ def route(path):
     name = p.name.lower()
     low = path.lower()
     tokens = set(__import__('re').split(r'[^a-z0-9]+', low))
+    dirs = set(low.split('/')[:-1])
     languages = {k for k, v in LANG.items() if p.suffix.lower() in v.split()}
     languages.update(k for k, v in NAMES.items() if name in v.split())
     if any(x in tokens for x in ('migration', 'migrations', 'alembic', 'flyway')):
         languages.add('sql')
-    if low.startswith(('.github/workflows/', '.circleci/', 'k8s/', 'helm/')) or name.startswith(('dockerfile', 'docker-compose', 'compose.')):
+    if low.startswith(INFRA_PREFIXES) or dirs.intersection(INFRA_DIRS) or name.startswith(('dockerfile', 'docker-compose', 'compose.')):
         languages.add('infrastructure')
     domains = {k for k, v in DOMAINS.items() if tokens.intersection(v.split())}
     if languages.intersection({'infrastructure', 'shell'}):
@@ -59,7 +68,8 @@ def route(path):
     if languages.intersection({'schemas'}):
         domains.add('protocol-parsing')
     category = 'first-party'
-    if tokens.intersection({'vendor', 'vendored', 'node_modules', 'thirdparty', 'third-party', 'third_party'}) or 'third_party' in low.split('/'):
+    # Tokens split on punctuation, so match compound vendor directory names as whole path segments.
+    if tokens.intersection({'vendor', 'vendored', 'thirdparty'}) or dirs.intersection(VENDOR_DIRS):
         category = 'vendor-candidate'
     elif tokens.intersection({'generated', 'dist'}):
         category = 'generated-candidate'
@@ -169,6 +179,12 @@ def main():
     p.add_argument('--output', type=Path)
     args = p.parse_args()
     try:
+        if args.output:
+            # The target stays read-only: refuse output inside it (resolving symlinked ancestors).
+            root = Path(args.root).resolve(strict=True)
+            out = args.output.absolute().parent.resolve() / args.output.name
+            if out == root or root in out.parents:
+                raise ValueError('output must be outside the target root')
         result = collect(Path(args.root), args.ref)
         payload = json.dumps(result, indent=2, ensure_ascii=True) + '\n'
         if args.output:

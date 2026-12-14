@@ -1,9 +1,12 @@
 import importlib.util
+import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SKILL = Path(__file__).resolve().parents[1] / "skill" / "bug-hunter"
 
@@ -16,6 +19,31 @@ def load(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+_GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+                      "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_NAMESPACE")
+
+
+def isolate_git(test, template_parent):
+    """Isolate Git from developer config, templates and repository variables for the rest of the test.
+
+    Stays active through inventory.collect, which invokes git itself; patch.dict restores the environment.
+    """
+    template = Path(template_parent) / "empty-git-template"
+    template.mkdir()
+    patcher = patch.dict(os.environ, {
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_COUNT": "0",
+        "GIT_CONFIG_PARAMETERS": "",
+        "GIT_TEMPLATE_DIR": str(template),
+    })
+    patcher.start()
+    test.addCleanup(patcher.stop)
+    # A git hook running this suite sets these to the enclosing repository, which would win over -C.
+    for name in _GIT_LOCATION_VARS:
+        os.environ.pop(name, None)
 
 
 class RoutingTests(unittest.TestCase):
@@ -39,11 +67,32 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(route("generated/lib.c")["category"], "generated-candidate")
         self.assertEqual(route("src/unknown.xyz")["languages"], [])
 
+    def test_compound_vendor_directories(self):
+        route = self.inventory.route
+        for path in ("node_modules/pkg/index.js", "third-party/lib.c", "src/third_party/x.c", "web/vendor/a.js"):
+            with self.subTest(path=path):
+                self.assertEqual(route(path)["category"], "vendor-candidate")
+        self.assertEqual(route("src/vendors.py")["category"], "first-party")
+
+    def test_infrastructure_directories(self):
+        route = self.inventory.route
+        for path in ("deploy/production.yaml", "charts/app/values.yaml", "manifests/svc.yaml",
+                     "ops/kubernetes/svc.yaml", "base/kustomize/patch.yaml", ".github/actions/x/action.yml"):
+            with self.subTest(path=path):
+                self.assertIn("infrastructure", route(path)["languages"])
+                self.assertIn("operations-dependencies", route(path)["domains"])
+        self.assertNotIn("infrastructure", route("src/components/charts/Bar.tsx")["languages"])
+
 
 class FilesystemTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.inventory = load("inventory")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        isolate_git(self, tmp.name)
 
     def test_non_git_and_symlink(self):
         with tempfile.TemporaryDirectory() as d:
@@ -75,7 +124,9 @@ class GitTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        isolate_git(self, tmp.name)
+        self.root = Path(tmp.name) / "repo"
+        self.root.mkdir()
         self.git("init", "-q")
         self.git("config", "user.name", "Test")
         self.git("config", "user.email", "test@example.invalid")
@@ -131,6 +182,27 @@ class GitTests(unittest.TestCase):
         p.unlink()
         p.write_text("new")
         self.assertEqual({f["path"]: f["kind"] for f in self.inventory.collect(self.root)["files"]}["link"], "regular")
+
+    def test_inherited_git_dir_ignored(self):
+        other = self.root.parent / "other"
+        other.mkdir()
+        subprocess.check_output(["git", "-C", str(other), "init", "-q"])
+        (other / "elsewhere.py").write_text("x")
+        subprocess.check_output(["git", "-C", str(other), "add", "elsewhere.py"])
+        with patch.dict(os.environ, {"GIT_DIR": str(other / ".git")}):
+            files = {f["path"] for f in self.inventory.collect(self.root)["files"]}
+        self.assertIn("old.py", files)
+        self.assertNotIn("elsewhere.py", files)
+
+    def test_output_inside_target_rejected(self):
+        script = SKILL / "scripts" / "inventory.py"
+        for output in (self.root / "inventory.json", self.root / "sub" / ".." / "inventory.json"):
+            with self.subTest(output=output):
+                r = subprocess.run([sys.executable, str(script), "--root", str(self.root), "--output", str(output)],
+                                   capture_output=True, text=True, timeout=30)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn("outside the target", r.stderr)
+                self.assertFalse((self.root / "inventory.json").exists())
 
     def test_subdirectory_rejected(self):
         sub = self.root / "sub"

@@ -5,6 +5,7 @@ from collections import Counter
 import json
 from pathlib import Path
 import re
+import shutil
 import sys
 
 from check_coverage import check as check_coverage
@@ -23,9 +24,15 @@ def read(path):
 
 
 def write(path, value):
-    with path.open('x', encoding='utf-8') as f:
-        json.dump(value, f, indent=2, ensure_ascii=True)
-        f.write('\n')
+    text = json.dumps(value, indent=2, ensure_ascii=True) + '\n'
+    f = path.open('x', encoding='utf-8')
+    try:
+        with f:
+            f.write(text)
+    except BaseException:
+        # Never leave a truncated record behind under a final name.
+        path.unlink()
+        raise
 
 
 def nonempty(value):
@@ -39,7 +46,17 @@ def initialize(path, inventory, profile, tier, subagents=False):
     dest = path.resolve()
     if dest == root or root in dest.parents:
         raise ValueError('run must be outside target; choose external output')
+    plan = (Path(__file__).resolve().parents[1] / 'assets/plan-template.md').read_text(encoding='utf-8')
     path.mkdir(parents=True, exist_ok=False)
+    try:
+        _populate(path, inventory, profile, tier, subagents, plan)
+    except BaseException:
+        # A partial run is unusable and blocks a retry; remove only the directory created above.
+        shutil.rmtree(path, ignore_errors=True)
+        raise
+
+
+def _populate(path, inventory, profile, tier, subagents, plan):
     write(path / 'inventory.json', inventory)
     write(path / 'run.json', {'schema': 2, 'snapshot': inventory['snapshot'], 'profile': profile,
                              'tier': tier, 'subagents': subagents, 'scope': 'Whole inventory; refine during recon',
@@ -52,7 +69,7 @@ def initialize(path, inventory, profile, tier, subagents=False):
     for name in ('leads', 'chains', 'critiques'):
         write(path / (name + '.json'), [])
     (path / 'findings').mkdir()
-    (path / 'plan.md').write_text((Path(__file__).resolve().parents[1] / 'assets/plan-template.md').read_text(encoding='utf-8'), encoding='utf-8')
+    (path / 'plan.md').write_text(plan, encoding='utf-8')
     for name in ('system-model', 'invariants', 'assumptions', 'execution-log'):
         (path / (name + '.md')).write_text('# ' + name + '\n\nPending investigation.\n', encoding='utf-8')
 
@@ -256,7 +273,7 @@ def export(data, output):
     findings = [f for _, f in data[-1] if f['status'] in ACTIVE]
     from urllib.parse import quote
     sarif = {'version': '2.1.0', '$schema': 'https://json.schemastore.org/sarif-2.1.0.json', 'runs': [{
-        'tool': {'driver': {'name': 'bug-hunting', 'version': '2.0.0'}}, 'results': [
+        'tool': {'driver': {'name': 'bug-hunter', 'version': '2.0.0'}}, 'results': [
             {'ruleId': f['failed_contract'], 'level': 'error' if f['severity'] in {'P1', 'P2'} else 'warning' if f['severity'] == 'P3' else 'note',
              'message': {'text': f['title']}, 'partialFingerprints': {'rootCause': f['fingerprint']},
              'locations': [{'physicalLocation': {'artifactLocation': {'uri': quote(f['location']['path'], safe='/')},
@@ -265,8 +282,17 @@ def export(data, output):
     for name in ('findings.json', 'findings.sarif'):
         if (output / name).exists() or (output / name).is_symlink():
             raise ValueError('export already exists: ' + name)
-    write(output / 'findings.json', {'schema': 2, 'snapshot': data[0]['snapshot'], 'mechanically_closed': result['mechanically_closed'], 'snapshot_checked': data[0]['snapshot_checked'], 'findings': findings})
-    write(output / 'findings.sarif', sarif)
+    created = []
+    try:
+        for name, value in (('findings.json', {'schema': 2, 'snapshot': data[0]['snapshot'], 'mechanically_closed': result['mechanically_closed'], 'snapshot_checked': data[0]['snapshot_checked'], 'findings': findings}),
+                            ('findings.sarif', sarif)):
+            write(output / name, value)
+            created.append(output / name)
+    except BaseException:
+        # Publish both exports or neither, so a failed export can simply be retried.
+        for path in created:
+            path.unlink()
+        raise
 
 
 def main():

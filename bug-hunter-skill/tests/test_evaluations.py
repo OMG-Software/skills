@@ -48,6 +48,16 @@ class EvaluationTests(unittest.TestCase):
                         fixture.materialize({"files": files}, dest)
                     self.assertFalse(dest.exists())
 
+    def test_failed_write_leaves_no_partial_fixture(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest = Path(d) / "new"
+            # A lone surrogate cannot be encoded as UTF-8, so the second file fails after the first is written.
+            with self.assertRaises(UnicodeEncodeError):
+                fixture.materialize({"files": {"a/ok.py": "x", "b/bad.py": "\ud800"}}, dest)
+            self.assertFalse(dest.exists())
+            fixture.materialize({"files": {"a/ok.py": "x"}}, dest)
+            self.assertEqual((dest / "a/ok.py").read_text(), "x")
+
     def test_fixture_never_executes_hostile_setup(self):
         case = fixture.load_cases(ROOT / "evaluations/cases.json")["hostile-build-configuration"]
         with tempfile.TemporaryDirectory() as d:

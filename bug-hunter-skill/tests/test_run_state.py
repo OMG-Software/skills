@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SKILL = Path(__file__).resolve().parents[1] / "skill/bug-hunter"
 
@@ -194,6 +195,7 @@ class StateTests(unittest.TestCase):
         self.finding()
         self.state.export(self.data, self.dest)
         r = json.loads((self.dest/"findings.sarif").read_text())
+        self.assertEqual(r["runs"][0]["tool"]["driver"]["name"], "bug-hunter")
         self.assertEqual(r["runs"][0]["results"][0]["partialFingerprints"]["rootCause"], "app.wrong-total")
         with self.assertRaises(ValueError):
             self.state.export(self.data, self.dest)
@@ -208,10 +210,59 @@ class StateTests(unittest.TestCase):
         self.assertFalse(r["mechanically_closed"])
         self.assertEqual(r["findings"], [])
 
+    def test_failed_export_publishes_nothing_and_can_retry(self):
+        self.complete()
+        self.finding()
+        real = self.state.write
+
+        def fail_on_sarif(path, value):
+            if path.name == "findings.sarif":
+                raise OSError("disk full")
+            real(path, value)
+        with patch.object(self.state, "write", fail_on_sarif):
+            with self.assertRaises(OSError):
+                self.state.export(self.data, self.dest)
+        self.assertFalse((self.dest/"findings.json").exists())
+        self.state.export(self.data, self.dest)
+        self.assertTrue((self.dest/"findings.json").is_file() and (self.dest/"findings.sarif").is_file())
+
+    def test_failed_write_leaves_no_truncated_file(self):
+        target = self.dest / "partial.json"
+        with patch.object(Path, "open", side_effect=lambda *a, **k: _FailingFile(target)):
+            with self.assertRaises(OSError):
+                self.state.write(target, {"a": 1})
+        self.assertFalse(target.exists())
+
+    def test_failed_initialize_leaves_no_partial_run(self):
+        bad = copy.deepcopy(self.inventory)
+        del bad["files"][0]["kind"]  # Fails after inventory.json and run.json are written.
+        run = self.root.parent / "run-2"
+        with self.assertRaises(KeyError):
+            self.state.initialize(run, bad, "deep", "T0")
+        self.assertFalse(run.exists())
+        self.state.initialize(run, self.inventory, "deep", "T0")
+        self.assertTrue((run / "coverage.json").is_file())
+
     def test_quick_never_full(self):
         self.complete()
         self.data[0]["profile"] = "quick"
         self.assertFalse(self.check()["mechanically_closed"])
+
+
+class _FailingFile:
+    """Creates the file, then fails mid-write like a full disk."""
+    def __init__(self, path):
+        with open(path, "w") as f:  # Path.open is patched by the caller.
+            f.write("{")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def write(self, text):
+        raise OSError("disk full")
 
 
 if __name__ == "__main__":
