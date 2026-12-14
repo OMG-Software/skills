@@ -1,0 +1,12 @@
+# Lead generation
+
+A lead is a location and testable hypothesis, never a defect. Give stable ID, source, unit, owner, priority, status and disposition. A broad cheap sweep guides ordering but cannot exempt code without leads. At T0 use source search and available records; T1 adds trusted static tools and Git; T2+ dynamic signals only if approved. Record each relevant tool, version, command/snapshot, result count, and skipped reason (absent, declined, execution not permitted, network not permitted, failed, not applicable). Do not infer zero alerts from failure or inaccessible results.
+
+- Static diagnostics: compiler/type-checker/linter, code scanning, dependency diagnostics, complexity and coverage reports, existing sanitizer/fuzz/crash logs. Confirm revision and actual rule. A warning is a lead, not E2 by itself.
+- History: bug/fix/crash/corrupt/race/overflow/timeout/leak/regression/revert commits, removed checks, flaky tests, high churn, incomplete refactors. Use safe Git commands (execution.md); history is only variant seeds, not a scope restriction. A previous fix is not proof current code is bad.
+- Developer signals: TODO/FIXME/HACK/XXX/BUG, disabled checks, temporary defaults, swallowed errors, skipped tests, duplicated logic, magic constants, suspicious comments ("cannot happen", "already validated", "always"), debug/test switches, empty handlers, fallback and legacy paths. Validate rather than trust comments.
+- Test gaps: missing negative, limit, recovery, replay, concurrent, upgrade, platform and cancellation tests; vacuous asserts and unrealistic mocks. Missing test is quality/risk signal, not proof of defect.
+- Comparable implementations: known classes of failures from specs, local issues or approved public lookups; use exact dependency version, no target source sent externally. Mark unverified recollection as a lead, not a citation.
+- Cross-component mismatches: different units, schema, enum, retry assumptions, validation, ownership, durability and error semantics. Compare independent implementations and normal/fallback paths.
+
+For every lead set `open`, `in-progress`, `traced` (finding/check reference), `merged` (other lead), `dropped` (disproof or reason), `blocked` or `deferred` (exact gap). New lead outside assigned unit creates a planned unit rather than silently broadening worker scope. All terminal dispositions have evidence or reason. Closure requires no open/in-progress/blocked/deferred leads in a full plan.
