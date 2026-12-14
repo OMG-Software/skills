@@ -27,10 +27,12 @@ SHARED_DIRS = ("languages", "axes")
 
 
 def shared_sources() -> dict[str, Path]:
-    """Map each shared file's path under references/ to its source."""
+    """Map each shared file that exists in code-change-review, by its path
+    under references/, to its source."""
     found: dict[str, Path] = {}
     for name in SHARED_FILES:
-        found[name] = SOURCE / name
+        if (SOURCE / name).is_file():
+            found[name] = SOURCE / name
     for folder in SHARED_DIRS:
         for path in sorted((SOURCE / folder).glob("*.md")):
             found[f"{folder}/{path.name}"] = path
@@ -38,8 +40,8 @@ def shared_sources() -> dict[str, Path]:
 
 
 def stale_targets(sources: dict[str, Path]) -> list[Path]:
-    """Copies in the shared folders whose source no longer exists."""
-    stale = []
+    """Copies of shared files whose source no longer exists."""
+    stale = [TARGET / name for name in SHARED_FILES if name not in sources and (TARGET / name).is_file()]
     for folder in SHARED_DIRS:
         for path in sorted((TARGET / folder).glob("*.md")):
             if f"{folder}/{path.name}" not in sources:
@@ -52,9 +54,6 @@ def differences() -> list[str]:
     sources = shared_sources()
     problems = []
     for rel, src in sources.items():
-        if not src.is_file():
-            problems.append(f"missing source: {src}")
-            continue
         dst = TARGET / rel
         if not dst.is_file():
             problems.append(f"not copied: references/{rel}")
