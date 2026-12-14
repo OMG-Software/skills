@@ -66,6 +66,10 @@ python scripts/score_evals.py < predictions.json
 
 Run these from the `code-change-review-skill/` directory. GitHub Actions runs the language-routing consistency check and unit tests on pushes and pull requests that touch this skill; manual evaluation scoring requires adjudicated predictions and is not run in CI. `evaluations/` contains a small, expandable manual benchmark corpus, scored with `scripts/score_evals.py`; its cases are **not** yet an automatic demonstration of review-model precision or recall.
 
+## Shared with the bot skill
+
+[code-change-review-bot](../code-change-review-bot-skill/) uses this skill's `references/review-angles.md`, `references/axes/` and `references/languages/` unchanged. After editing any of them, run `python ../code-change-review-bot-skill/scripts/sync_shared.py` from this folder; the bot skill's CI fails while the copies differ. Changes to `SKILL.md`, `verification.md` or `reporting.md` don't carry over: the bot skill has its own versions.
+
 ## Installing
 
 - **Claude Code (personal):** copy or symlink `skill/code-change-review` to `~/.claude/skills/code-change-review`.
@@ -78,6 +82,7 @@ Run these from the `code-change-review-skill/` directory. GitHub Actions runs th
 2. Add an `Axis` to `skill/code-change-review/scripts/review_axes.py` with the path rules, language references and content signals that select it. Make the signals broad: an extra load costs a little context, a miss drops the axis's checks.
 3. Add a row to the axis index in `SKILL.md`.
 4. Add the axis to the `axes` field of the eval cases it should route, and run the checks below.
+5. Copy it into the bot skill: `python ../code-change-review-bot-skill/scripts/sync_shared.py`.
 
 ## Adding a language
 
@@ -85,3 +90,4 @@ Run these from the `code-change-review-skill/` directory. GitHub Actions runs th
 2. Add its extensions and filenames to `EXTENSIONS` / `FILENAMES` in `skill/code-change-review/scripts/detect_languages.py`.
 3. Add a row to the routing table in `SKILL.md`.
 4. Run `python skill/code-change-review/scripts/detect_languages.py --check` and `python -m unittest discover -s tests -v`. They fail if the mapping disagrees with the skill table or changes break detector behavior.
+5. Copy it into the bot skill: `python ../code-change-review-bot-skill/scripts/sync_shared.py`.
