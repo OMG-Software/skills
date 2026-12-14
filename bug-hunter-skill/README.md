@@ -1,12 +1,12 @@
-# bug-hunting-skill v2.0.0
+# bug-hunter-skill v2.0.0
 
 A whole-codebase agent skill for finding existing defects across correctness, security, memory, concurrency, reliability, data integrity, performance, compatibility, operations, architecture and verification. Not a PR review or security-only audit. Inspired by [code-change-review-skill](https://github.com/OMG-Software/code-change-review-skill) and the investigation discipline of [adversarial-code-audit-skill](https://github.com/OMG-Software/adversarial-code-audit-skill), with independent general-purpose instructions and no runtime dependency on either.
 
 ## Install and invoke
 
-Copy `skills/bug-hunting/` into your agent's skills directory (e.g. `~/.claude/skills/bug-hunting/` or `~/.agents/skills/bug-hunting/` where supported). Only that directory is installed. Start in the target repository and ask:
+Copy `skill/bug-hunter/` into your agent's skills directory (e.g. `~/.claude/skills/bug-hunter/` or `~/.agents/skills/bug-hunter/` where supported). Only that directory is installed. Start in the target repository and ask:
 
-> Perform a Deep bug hunt across the entire codebase using bug-hunting. Investigate every applicable defect category and system invariant. Delegate independent hunting and verification where available. Preserve run state and report confirmed defects, quality risks and outstanding coverage gaps. Do not modify the repository.
+> Perform a Deep bug hunt across the entire codebase using bug-hunter. Investigate every applicable defect category and system invariant. Delegate independent hunting and verification where available. Preserve run state and report confirmed defects, quality risks and outstanding coverage gaps. Do not modify the repository.
 
 Python 3.9+ is optional for helpers; Git is required for Git inventory. No third-party Python packages. Default target is current working tree; a named commit pins Git objects. Default profile Deep; Standard and Quick available. Focused mode for single hypotheses, Answer mode for methodology. Capability tiers T0–T3 and +S independent agents are separate from depth.
 
@@ -28,12 +28,12 @@ Rigorous static proof can establish a defect when all material facts are known. 
 Run records default to `<target-parent>/bug-hunts/<repository>/run-<N>/`, outside the source tree. The coordinator checkpoints after each unit. A subsequent run revalidates previous findings, not just diffs. Resume after rechecking snapshot and resetting orphan assignments. `references/run-state.md` defines the schema and `assets/` provides templates. The bundled scripts do not execute the target.
 
 ```sh
-python skills/bug-hunting/scripts/inventory.py --root /path/to/repo --output /tmp/hunt-inventory.json
+python skill/bug-hunter/scripts/inventory.py --root /path/to/repo --output /tmp/hunt-inventory.json
 # Add --ref main (or exact SHA) to inventory command for pinned Git inspection.
-python skills/bug-hunting/scripts/run_state.py init /tmp/bug-hunts/repo/run-1 /tmp/hunt-inventory.json --profile deep --tier T0
+python skill/bug-hunter/scripts/run_state.py init /tmp/bug-hunts/repo/run-1 /tmp/hunt-inventory.json --profile deep --tier T0
 # Agent fills the run records with evidence and performs investigation.
-python skills/bug-hunting/scripts/run_state.py check /tmp/bug-hunts/repo/run-1
-python skills/bug-hunting/scripts/run_state.py export /tmp/bug-hunts/repo/run-1
+python skill/bug-hunter/scripts/run_state.py check /tmp/bug-hunts/repo/run-1
+python skill/bug-hunter/scripts/run_state.py export /tmp/bug-hunts/repo/run-1
 python -m unittest discover -s tests -v
 ```
 
@@ -42,7 +42,7 @@ python -m unittest discover -s tests -v
 ## Repository layout
 
 ```
-skills/bug-hunting/
+skill/bug-hunter/
   SKILL.md
   assets/             # plan and finding templates
   references/
@@ -54,10 +54,10 @@ skills/bug-hunting/
     execution.md, orchestration.md, run-state.md
   scripts/            # inventory, coverage, run-state validation/export
  tests/                # helper and packaging tests
- evals/                # manual behavioural scenarios and negative controls
- .github/workflows/    # CI on Python 3.9 and 3.13
+ evaluations/                # manual behavioural scenarios and negative controls
+../.github/workflows/bug-hunter-tests.yml  # monorepo CI
 ```
 
 ## Validation and limitations
 
-Unit tests check the helper implementation and data consistency, not an LLM's actual defect discovery. `evals/cases.json` contains synthetic repository scenarios and negative controls. `evals/README.md` describes blind/manual adjudication, including comparison with v1 or a no-skill baseline. No model precision/recall, cross-platform execution isolation or real-world scale has been measured. Current tests were run locally on Python 3.13; the CI matrix is configured but not executed remotely. The skill is agent-driven, not a deterministic scanner or scheduler.
+Unit tests check the helper implementation and data consistency, not an LLM's actual defect discovery. `evaluations/cases.json` contains synthetic repository scenarios and negative controls. `evaluations/README.md` describes blind/manual adjudication, including comparison with v1 or a no-skill baseline. No model precision/recall, cross-platform execution isolation or real-world scale has been measured. Run the deterministic tests from this directory with `python -m unittest discover -s tests -v`. From the repository root, use `python -m unittest discover -s bug-hunter-skill/tests -v`. GitHub Actions runs the suite on Python 3.9 and 3.13. See [the evaluation protocol](evaluations/README.md) for blind model evaluations; these require a separate model run and adjudication. The skill is agent-driven, not a deterministic scanner or scheduler.

@@ -1,5 +1,5 @@
 ---
-name: bug-hunting
+name: bug-hunter
 description: Find existing bugs across an entire codebase or scoped subsystem, irrespective of Git changes. Investigate correctness, contracts, security, memory, concurrency, reliability, data integrity, performance, compatibility, operations, architecture and tests through invariant-driven hunting, failure chains, independent verification and iterative coverage critique. Use for bug hunts, latent defects, whole-codebase reviews and general code audits. Use code-change-review for diff or PR review and adversarial-code-audit for explicitly security-only investigations.
 metadata:
   version: "2.0.0"

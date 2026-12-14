@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add monorepo-aware unit and package-integrity tests, 24 blind behavioural evaluation scenarios, a fixture materializer and scoped CI.
+- Align installation paths and skill metadata with the `skill/bug-hunter/` layout.
+
 ## 2.0.0
 
 - Explicit whole-system behavioural model, invariant-first investigation, separate lead generation and failure composition.
