@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `axes/web.md`: a required custom request header counts as a CSRF defence for a script-only API, as long as requests without it are rejected and CORS never allows an untrusted origin to send it.
 - `languages/c-cpp.md`: `i = i++` is undefined only before C++17; `i++ + i++` stays the example for every version.
 - `languages/shell.md`: the safe replacement for `for f in $(find …)` no longer suggests a newline-delimited `read` loop, which splits names that contain a newline.
 - `languages/instructions.md`: run a project's consistency check only where you can run commands, and say so when you don't.
