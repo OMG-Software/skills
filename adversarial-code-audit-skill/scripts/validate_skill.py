@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate this repository's skill packages.
 
-For every skills/<name>/ folder: the SKILL.md metadata, the local Markdown links (which must stay inside
+For every skill/<name>/ folder: the SKILL.md metadata, the local Markdown links (which must stay inside
 the folder, because the folder is what gets installed) and the reference-file structure. Then the local
 Markdown links in the repository's README and evaluations.
 
@@ -196,11 +196,11 @@ def validate_skill(skill_dir):
 
 
 def validate(root):
-    """Validate every skills/<name>/ folder, then the links in the repository's own documents."""
+    """Validate every skill/<name>/ folder, then the links in the repository's own documents."""
     root = Path(root).resolve()
-    skills = root / "skills"
+    skills = root / "skill"
     if skills.is_symlink():
-        return ["skills/: must be a real directory, not a symlink"]
+        return ["skill/: must be a real directory, not a symlink"]
     errors, folders = [], []
     # Test for a symlink before asking is_dir(): is_dir() follows links, so it would hide a dangling symlink
     # or one that points at a file.
@@ -210,7 +210,7 @@ def validate(root):
         elif entry.is_dir():
             folders.append(entry)
     if not folders and not errors:
-        return ["skills/: no skill folder found (expected skills/<name>/SKILL.md)"]
+        return ["skill/: no skill folder found (expected skill/<name>/SKILL.md)"]
     for folder in folders:
         prefix = folder.relative_to(root).as_posix()
         errors.extend(f"{prefix}/{error}" for error in validate_skill(folder))

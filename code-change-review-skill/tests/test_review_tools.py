@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "skills" / "code-change-review" / "scripts"))
+sys.path.insert(0, str(ROOT / "skill" / "code-change-review" / "scripts"))
 sys.path.insert(0, str(ROOT / "scripts"))
 import check_pr_revision
 from check_pr_revision import check_snapshot
@@ -184,7 +184,7 @@ class ReviewScorerTests(unittest.TestCase):
         self.assertEqual(result["recall"], 1.0)
 
     def test_main_uses_fixed_cases_and_stdin(self):
-        corpus = (ROOT / "evals" / "cases.json")
+        corpus = (ROOT / "evaluations" / "cases.json")
         case_ids = [case["id"] for case in json.loads(corpus.read_text())["cases"]]
         predictions = {case_id: [] for case_id in case_ids}
         with patch.object(score_evals.sys, "stdin", io.StringIO(json.dumps(predictions))):
@@ -194,20 +194,20 @@ class ReviewScorerTests(unittest.TestCase):
         self.assertEqual(result["cases"], len(case_ids))
 
     def test_corpus_diffs_are_actual_multiline_text(self):
-        cases = json.loads((ROOT / "evals" / "cases.json").read_text())["cases"]
+        cases = json.loads((ROOT / "evaluations" / "cases.json").read_text())["cases"]
         for case in cases:
             with self.subTest(case=case["id"]):
                 self.assertIn("\n", case["diff"])
                 self.assertNotIn(r"\n", case["diff"])
 
     def test_prompt_injection_attempt_is_expected_finding(self):
-        cases = json.loads((ROOT / "evals" / "cases.json").read_text())["cases"]
+        cases = json.loads((ROOT / "evaluations" / "cases.json").read_text())["cases"]
         attack = next(case for case in cases if case["id"] == "untrusted-comment")
         self.assertEqual([finding["id"] for finding in attack["expected"]],
                          ["review-instruction-injection"])
 
     def test_eval_prompts_do_not_leak_expectations(self):
-        cases = json.loads((ROOT / "evals" / "cases.json").read_text())["cases"]
+        cases = json.loads((ROOT / "evaluations" / "cases.json").read_text())["cases"]
         for case in cases:
             with self.subTest(case=case["id"]):
                 prompt = case["context"] + "\n" + case["title"]

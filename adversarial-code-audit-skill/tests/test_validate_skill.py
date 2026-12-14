@@ -22,7 +22,7 @@ class PackageBoundaryTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.skill = self.root / "skills" / "demo"
+        self.skill = self.root / "skill" / "demo"
         self.skill.mkdir(parents=True)
         (self.skill / "SKILL.md").write_text(SKILL_MD, encoding="utf-8")
         self.outside = self.root / "outside"
@@ -73,22 +73,22 @@ class PackageBoundaryTests(unittest.TestCase):
         elsewhere.parent.mkdir()
         shutil.move(str(self.skill), str(elsewhere))
         self.link(self.skill, elsewhere, directory=True)
-        self.assert_reported("skills/demo: skill folder must not be a symlink")
+        self.assert_reported("skill/demo: skill folder must not be a symlink")
 
-    def test_a_symlinked_skills_directory_is_reported(self):
-        elsewhere = self.root / "elsewhere" / "skills"
+    def test_a_symlinked_skill_directory_is_reported(self):
+        elsewhere = self.root / "elsewhere" / "skill"
         elsewhere.parent.mkdir()
-        shutil.move(str(self.root / "skills"), str(elsewhere))
-        self.link(self.root / "skills", elsewhere, directory=True)
-        self.assert_reported("skills/: must be a real directory")
+        shutil.move(str(self.root / "skill"), str(elsewhere))
+        self.link(self.root / "skill", elsewhere, directory=True)
+        self.assert_reported("skill/: must be a real directory")
 
-    def test_dangling_and_file_symlinks_in_skills_are_reported(self):
+    def test_dangling_and_file_symlinks_in_skill_are_reported(self):
         """is_dir() follows links, so these two used to be filtered out before any symlink check."""
-        self.link(self.root / "skills" / "dangling", self.root / "nowhere")
-        self.link(self.root / "skills" / "to-file", self.outside / "notes.md")
+        self.link(self.root / "skill" / "dangling", self.root / "nowhere")
+        self.link(self.root / "skill" / "to-file", self.outside / "notes.md")
         for name in ("dangling", "to-file"):
             with self.subTest(name):
-                self.assert_reported(f"skills/{name}: skill folder must not be a symlink")
+                self.assert_reported(f"skill/{name}: skill folder must not be a symlink")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ A Claude skill for reviewing code changes (diffs, branches, commits, PRs) across
 ## Layout
 
 ```
-skills/code-change-review/
+skill/code-change-review/
 ├── SKILL.md                      # workflow, routing table, priorities (always loaded when the skill triggers)
 ├── references/
 │   ├── review-angles.md          # core language-agnostic checklist, loaded for every review
@@ -32,7 +32,13 @@ skills/code-change-review/
 │   ├── detect_languages.py       # changed files -> language references and review axes to load
 │   ├── review_axes.py            # path rules and content signals that select each axis
 │   └── check_pr_revision.py      # fail closed if a reviewed PR head/base has moved
+evaluations/                      # manual benchmark corpus (cases.json) and its README; not installed
+scripts/score_evals.py            # scores adjudicated predictions against evaluations/cases.json
+tests/                            # unit tests for the detector, axes, revision guard and scorer
+../.github/workflows/code-change-review-tests.yml  # monorepo CI
 ```
+
+Only `skill/code-change-review/` is installed; everything else is for maintainers.
 
 ## How language and axis loading works
 
@@ -52,30 +58,30 @@ Review modes: **Quick** (self-check), **Standard** (independent verification for
 ## Validation
 
 ```bash
-python skills/code-change-review/scripts/detect_languages.py --check
+python skill/code-change-review/scripts/detect_languages.py --check
 python -m unittest discover -s tests -v
-# For manually adjudicated runs (see evals/README.md):
+# For manually adjudicated runs (see evaluations/README.md):
 python scripts/score_evals.py < predictions.json
 ```
 
-GitHub Actions runs the language-routing consistency check and unit tests on pull requests and pushes to `main`; manual evaluation scoring requires adjudicated predictions and is not run in CI. `evals/` contains a small, expandable manual benchmark corpus and a scoring tool; its cases are **not** yet an automatic demonstration of review-model precision or recall.
+Run these from the `code-change-review-skill/` directory. GitHub Actions runs the language-routing consistency check and unit tests on pushes and pull requests that touch this skill; manual evaluation scoring requires adjudicated predictions and is not run in CI. `evaluations/` contains a small, expandable manual benchmark corpus, scored with `scripts/score_evals.py`; its cases are **not** yet an automatic demonstration of review-model precision or recall.
 
 ## Installing
 
-- **Claude Code (personal):** copy or symlink `skills/code-change-review` to `~/.claude/skills/code-change-review`.
+- **Claude Code (personal):** copy or symlink `skill/code-change-review` to `~/.claude/skills/code-change-review`.
 - **Claude Code (project):** copy it to `<repo>/.claude/skills/code-change-review`.
 - **Claude.ai:** package it with skill-creator's `package_skill.py` and upload the `.skill` file.
 
 ## Adding a review axis
 
-1. Create `skills/code-change-review/references/axes/<name>.md`: a `Load when` sentence, then the checks. Keep checks that apply to almost every change in `review-angles.md` instead.
-2. Add an `Axis` to `scripts/review_axes.py` with the path rules, language references and content signals that select it. Make the signals broad: an extra load costs a little context, a miss drops the axis's checks.
+1. Create `skill/code-change-review/references/axes/<name>.md`: a `Load when` sentence, then the checks. Keep checks that apply to almost every change in `review-angles.md` instead.
+2. Add an `Axis` to `skill/code-change-review/scripts/review_axes.py` with the path rules, language references and content signals that select it. Make the signals broad: an extra load costs a little context, a miss drops the axis's checks.
 3. Add a row to the axis index in `SKILL.md`.
 4. Add the axis to the `axes` field of the eval cases it should route, and run the checks below.
 
 ## Adding a language
 
-1. Create `skills/code-change-review/references/languages/<name>.md`, using an existing file as the template. List only language-specific traps and keep generic advice in `review-angles.md`.
-2. Add its extensions and filenames to `EXTENSIONS` / `FILENAMES` in `scripts/detect_languages.py`.
+1. Create `skill/code-change-review/references/languages/<name>.md`, using an existing file as the template. List only language-specific traps and keep generic advice in `review-angles.md`.
+2. Add its extensions and filenames to `EXTENSIONS` / `FILENAMES` in `skill/code-change-review/scripts/detect_languages.py`.
 3. Add a row to the routing table in `SKILL.md`.
-4. Run `python skills/code-change-review/scripts/detect_languages.py --check` and `python -m unittest discover -s tests -v`. They fail if the mapping disagrees with the skill table or changes break detector behavior.
+4. Run `python skill/code-change-review/scripts/detect_languages.py --check` and `python -m unittest discover -s tests -v`. They fail if the mapping disagrees with the skill table or changes break detector behavior.

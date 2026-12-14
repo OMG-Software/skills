@@ -16,7 +16,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "skills" / "code-change-review" / "scripts"))
+sys.path.insert(0, str(ROOT / "skill" / "code-change-review" / "scripts"))
 import detect_languages as dl
 import review_axes as ra
 
@@ -211,7 +211,7 @@ _EVAL_AXES = {"web", "caching", "messaging", "load-and-shutdown", "money", "time
 
 class AxisRoutingTests(unittest.TestCase):
     def test_eval_cases_route_to_their_axes(self):
-        cases = json.loads((ROOT / "evals" / "cases.json").read_text(encoding="utf-8"))["cases"]
+        cases = json.loads((ROOT / "evaluations" / "cases.json").read_text(encoding="utf-8"))["cases"]
         covered = {axis for case in cases for axis in case["axes"]}
         self.assertLessEqual(_EVAL_AXES, covered)
         for case in cases:
@@ -359,7 +359,7 @@ class GitSnapshotTests(unittest.TestCase):
             self.assertNotIn("llm-calls.md", axes)
 
 
-_DETECTOR = ROOT / "skills" / "code-change-review" / "scripts" / "detect_languages.py"
+_DETECTOR = ROOT / "skill" / "code-change-review" / "scripts" / "detect_languages.py"
 
 
 def run_detector(cwd: Path, *args: str, stdin: bytes = b"", script: Path = _DETECTOR) -> dict:

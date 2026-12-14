@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SKILL_DIR = Path(__file__).resolve().parents[1] / "skills" / "adversarial-code-audit"
+SKILL_DIR = Path(__file__).resolve().parents[1] / "skill" / "adversarial-code-audit"
 sys.path.insert(0, str(SKILL_DIR / "scripts"))
 import audit_run  # noqa: E402
 

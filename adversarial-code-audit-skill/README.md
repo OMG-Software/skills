@@ -28,9 +28,9 @@ A finding here is a demonstrated boundary failure: a lower-trust actor crosses a
 
 ## Installation
 
-Copy or symlink the folder `skills/adversarial-code-audit/` into your agent's skills directory: `~/.claude/skills/adversarial-code-audit/` for Claude Code for all projects, or `<repo>/.claude/skills/adversarial-code-audit/` for one project. The folder is self-contained. `scripts/audit_run.py` inside it is an optional helper that needs Python 3.10 or later: it checks a finished run, counts coverage and exports JSON and SARIF.
+Copy or symlink the folder `skill/adversarial-code-audit/` into your agent's skills directory: `~/.claude/skills/adversarial-code-audit/` for Claude Code for all projects, or `<repo>/.claude/skills/adversarial-code-audit/` for one project. The folder is self-contained. `scripts/audit_run.py` inside it is an optional helper that needs Python 3.10 or later: it checks a finished run, counts coverage and exports JSON and SARIF.
 
-Nothing outside `skills/` belongs in an installed copy. In particular `evaluations/` holds the scoring rubric, and fixtures that contain hostile instructions on purpose.
+Nothing outside `skill/` belongs in an installed copy. In particular `evaluations/` holds the scoring rubric, and fixtures that contain hostile instructions on purpose.
 
 ## Usage
 
@@ -45,10 +45,10 @@ Full audits write their state and `REPORT.md` to `security-audit/<repo-name>/run
 
 ## Repository layout
 
-Only `skills/adversarial-code-audit/` is the skill: it holds the files the agent reads and runs during an audit. Everything else is for people who maintain it.
+Only `skill/adversarial-code-audit/` is the skill: it holds the files the agent reads and runs during an audit. Everything else is for people who maintain it.
 
 ```
-skills/adversarial-code-audit/       # the skill: this folder is what gets installed
+skill/adversarial-code-audit/        # the skill: this folder is what gets installed
 ├── SKILL.md                         # entry point: modes, tiers, safety rules, workflow, finding contract
 ├── references/
 │   ├── phase-*.md                   # one file per workflow phase
@@ -65,7 +65,7 @@ evaluations/                         # behavioural test cases for maintainers (n
 scripts/validate_skill.py            # checks frontmatter, local links and the shape of the reference files
 tests/test_audit_run.py              # unit tests for the helper
 tests/test_validate_skill.py         # unit tests for the validator's package-boundary checks
-.github/workflows/validate.yml       # runs the validator and the tests on every pull request
+../.github/workflows/adversarial-code-audit-tests.yml  # monorepo CI: runs the validator and the tests
 CHANGELOG.md                         # what changed in each version
 ```
 
@@ -79,11 +79,11 @@ python scripts/validate_skill.py .
 python -m unittest discover -s tests -p "test_*.py"
 ```
 
-Run both from the repository root. The validator and its tests need PyYAML. The validator checks structure only: for each `skills/<name>/` folder it checks the frontmatter (the `name` must match the folder), that `skills/` and the folder hold no symlinks, that local links in every Markdown file stay inside the folder, and the shape of the reference files. Both commands run in CI on every pull request. For behaviour, run the cases in [evaluations/README.md](evaluations/README.md) with a fresh agent. Keep `evaluations/evaluator-only/` out of the evaluated agent's workspace.
+Run both from the `adversarial-code-audit-skill/` directory. The validator and its tests need PyYAML. The validator checks structure only: for each `skill/<name>/` folder it checks the frontmatter (the `name` must match the folder), that `skill/` and the folder hold no symlinks, that local links in every Markdown file stay inside the folder, and the shape of the reference files. Both commands run in CI on every push and pull request that touches this skill. For behaviour, run the cases in [evaluations/README.md](evaluations/README.md) with a fresh agent. Keep `evaluations/evaluator-only/` out of the evaluated agent's workspace.
 
 ## Known limits
 
-- The Windows Sandbox recipe and the container user flags in `skills/adversarial-code-audit/references/execution.md` follow the tools' documentation. They have not been run as part of this project. The skill tells the agent to check each sandbox control before it relies on one.
+- The Windows Sandbox recipe and the container user flags in `skill/adversarial-code-audit/references/execution.md` follow the tools' documentation. They have not been run as part of this project. The skill tells the agent to check each sandbox control before it relies on one.
 - The version ranges in the language files stop at about mid-2025. The skill treats a version-specific statement about a newer release as a lead to check, not as a fact.
 - No language file exists yet for Dart, Elixir, Erlang, Perl, Solidity or Zig. The audit continues without one and says so.
 - The evaluations do not yet cover resuming a run, carrying findings across runs, chains, or real target execution in a sandbox.
@@ -94,4 +94,4 @@ This skill was inspired by Cloudflare's [security-audit-skill](https://github.co
 
 ## License
 
-[MIT](LICENSE)
+MIT. See `LICENSE` at the root of this repository.
