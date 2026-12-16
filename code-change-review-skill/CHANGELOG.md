@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `references/review-angles.md`: four checks for defects reviews were missing: values that contain their format's separator (a newline in a path sent over a line-based protocol, a bare `\r`), results from a fallback or partial call treated as complete, saved conclusions not rechecked when what they were worked out from changes, and tool flags the oldest supported version lacks (tests included).
 - `axes/web.md`: a required custom request header counts as a CSRF defence for a script-only API, as long as requests without it are rejected and CORS never allows an untrusted origin to send it.
 - `languages/c-cpp.md`: `i = i++` is undefined only before C++17; `i++ + i++` stays the example for every version.
 - `languages/shell.md`: the safe replacement for `for f in $(find …)` no longer suggests a newline-delimited `read` loop, which splits names that contain a newline.
