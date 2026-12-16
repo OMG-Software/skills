@@ -42,7 +42,15 @@ Save adjudicated predictions as JSON:
   "routes-manifest": ["manifest-order-varies-per-run"],
   "export-report-api": ["positional-boolean-flags"],
   "archive-helper": ["model-reply-run-as-shell"],
-  "churn-score-endpoint": ["serving-features-differ-from-training"]
+  "churn-score-endpoint": ["serving-features-differ-from-training"],
+  "origin-tie-trusts-core": ["origin-check-trusts-core"],
+  "session-revocation": ["pending-sign-in-survives-revoke", "sessions-return-on-reenable"],
+  "step-up-action": ["step-up-action-bound-after-approval"],
+  "backup-encryption": ["backup-key-wrapped-with-classical-rsa"],
+  "session-cookie-signature": [],
+  "uncited-api-standard": ["list-endpoint-breaks-pagination-standard"],
+  "directory-rule-nuance": ["due-date-ignores-injected-clock"],
+  "baseline-status-claim": ["reset-leaves-refresh-tokens-live", "auth-7-claimed-met-without-test"]
 }
 ```
 

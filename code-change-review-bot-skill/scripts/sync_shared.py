@@ -22,7 +22,7 @@ SOURCE = ROOT.parent / "code-change-review-skill" / "skill" / "code-change-revie
 TARGET = ROOT / "skill" / "code-change-review-bot" / "references"
 
 # Files and folders under references/ that are copied as they are.
-SHARED_FILES = ("review-angles.md",)
+SHARED_FILES = ("review-angles.md", "project-rules.md")
 SHARED_DIRS = ("languages", "axes")
 
 

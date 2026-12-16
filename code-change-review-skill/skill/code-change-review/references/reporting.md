@@ -36,6 +36,27 @@ The label is meant to be machine-readable. It is always one of exactly these fiv
 
 The `[Pn]` rank is the primary key: automation can sort and gate on `^\[P[1-5]\]` alone, and the name after it must always match the rank (never `[P2] MINOR (Defect)`). Don't use other severity words (high, low, blocker, medium) instead of these labels.
 
+## Classifying a finding
+
+Classify every finding along six attributes, each judged on its own. The `[Pn]` label is the overall priority that comes out of them.
+
+| Attribute | Question | Values |
+|---|---|---|
+| Severity | How serious is the consequence if it happens? | The consequence in a few words: data loss, cross-tenant read, a wrong total, a misleading log line |
+| Likelihood | How likely is it to happen? | `high` (normal use hits it), `medium` (realistic but uncommon conditions), `low` (rare conditions or a determined attacker with unusual access) |
+| Confidence | How strong is the evidence? | `Confirmed` or `Plausible` (`verification.md`) |
+| Blast radius | How much of the system does it affect? | `local` (one call or record), `feature` (one feature or user), `service` (one service or every user of it), `system` (several services, every tenant, or stored data at large) |
+| Actionability | Is there a practical fix? | `fix` (a concrete change, given), `decision` (needs someone to choose, named), `accept` (no practical fix; track the risk) |
+| Attribution | Is it the change's doing? | `introduced` (the change adds it), `worsened` (it existed, and the change makes it worse or more likely), `exposed` (it existed but was unreachable or harmless, and the change makes it reachable or depends on it), `pre-existing` (it was there before and the change doesn't touch it; you found it while reviewing) |
+
+Set the `[Pn]` label from severity, then move it by likelihood and blast radius: a severe consequence that is unlikely and local can rank lower, and a moderate one that hits every tenant in normal use can rank higher. Use the table above for the labels, and the gate rule above for the gate floor. Confidence never raises or lowers the label; it is stated separately.
+
+Attribution decides what the finding means for this change:
+- `introduced`, `worsened` and `exposed` findings belong to the change. They count towards the verdict, and the `[P1]`/`[P2]` ones block the merge.
+- `pre-existing` findings never block the merge and never change the verdict. Report them with the `(pre-existing)` marker, in their own section of the report, at their own severity, so they can be fixed apart from this change. A pre-existing defect that the change's code path now relies on is `exposed`, not `pre-existing`.
+
+Write the classification on the line under the location, in this order: `**Classification:** <severity consequence> · likelihood <value> · <Confirmed|Plausible> · blast radius <value> · <fix|decision|accept> · <attribution>`. Where a host's format has fields for some of these, fill those fields and keep the rest on the line.
+
 ## The comment format
 
 Use this for every finding, in reports and on PRs alike:
@@ -43,6 +64,7 @@ Use this for every finding, in reports and on PRs alike:
 ```markdown
 [P2] MAJOR <one-line claim: the defect, not the topic>
 `path/to/file.py:42`
+**Classification:** <consequence> · likelihood <high|medium|low> · <Confirmed|Plausible> · blast radius <local|feature|service|system> · <fix|decision|accept> · <introduced|worsened|exposed|pre-existing>
 
 **Issue:** <what is wrong, in 1-3 sentences, pointing at the code.>
 
@@ -56,7 +78,7 @@ Use this for every finding, in reports and on PRs alike:
 - **Issue, then why, then fix**, always in that order, so the author understands the problem before reading the remedy.
 - **Suggest a fix whenever you can.** Keep it minimal and in the codebase's style. If several fixes are reasonable, give the one you'd pick and name the trade-off in a sentence. If you can't propose one, replace the fix section with **Next step:** saying what to check or decide, or ask a question.
 - **One defect per comment.** If the same bug appears in five places, make one finding that lists the locations (on a PR, comment on the first and list the rest).
-- **Pre-existing problems** add `(pre-existing)` after the full label, for example `[P3] MINOR (Defect) (pre-existing) …`, and only appear if the change depends on them or makes them worse.
+- **Attribution markers.** A `worsened`, `exposed` or `pre-existing` finding adds its attribution in brackets after the full label, for example `[P3] MINOR (Defect) (exposed) …` or `[P2] MAJOR (pre-existing) …`. An `introduced` finding has no marker. `pre-existing` findings go in the report's own section and never block the merge ("Classifying a finding").
 - **Self-checked findings** posted past the unattended verifier-run budget (`references/verification.md`) add `(self-checked)` after the full label the same way, for example `[P4] MINOR (Quality) (self-checked) …`. Where a host's format keeps the label in a separate field, follow that format and put `(self-checked)` wherever it allows: at the start of the title, or else at the start of the body. Never drop the marker.
 - **Questions are fine** when a finding hinges on something you can't see: `[P2] MAJOR Can user_id be null here?` followed by what breaks if it can.
 
@@ -65,6 +87,7 @@ Example:
 ````markdown
 [P2] MAJOR Refund amount can go negative when a partial refund exceeds the remaining balance
 `billing/refunds.py:88`
+**Classification:** money paid out beyond the charge · likelihood medium · Confirmed · blast radius feature · fix · introduced
 
 **Issue:** `issue_refund` subtracts `amount` from `order.balance` without checking it against the remaining balance.
 
@@ -96,7 +119,7 @@ The helper requires an unchanged head. If only the base tip advanced, it queries
 ```markdown
 ## Review: <short description of the change>
 
-**Verdict:** <Ready to merge | Merge after fixes | Needs rework | Incomplete review>. <One sentence on the most important issue, why it's clean, or which material was unavailable. Use Incomplete review when change-set coverage cannot be established. Say Ready to merge only when every gating check has passed. While one fails, the verdict is not Ready to merge. While one is still running, name it and its state and make the verdict conditional on it ("Ready to merge once SonarQube passes; it is still running"), never a bare Ready to merge.>
+**Verdict:** <Ready to merge | Merge after fixes | Needs rework | Incomplete review>, judged on the change's own findings (introduced, worsened or exposed), never on pre-existing ones. <One sentence on the most important issue, why it's clean, or which material was unavailable. Use Incomplete review when change-set coverage cannot be established. Say Ready to merge only when every gating check has passed. While one fails, the verdict is not Ready to merge. While one is still running, name it and its state and make the verdict conditional on it ("Ready to merge once SonarQube passes; it is still running"), never a bare Ready to merge.>
 
 **Scope:** <what was reviewed, e.g. "PR #123 (feature/x → main), 14 files, +420/-85">. Languages: <list>. Axes: <axes loaded, or "none">. PR snapshots: <reviewed_head_sha>, <reviewed_base_sha>, <reviewed_merge_base_sha>.
 
@@ -116,8 +139,13 @@ The helper requires an unchanged head. If only the base tip advanced, it queries
 
 <N [P5] NIT findings omitted>
 
+### Pre-existing, not caused by this change
+
+<Defects found while reviewing that the change neither introduced, worsened nor exposed, in the comment format with the `(pre-existing)` marker. They don't affect the verdict. Omit the section when there are none.>
+
 ### Not covered
 - <Files skimmed or skipped, checks you couldn't run, assumptions made>
+- <Evaluation axes the change gave nothing to check, and any dimension (depth, breadth, time, conditions) where the investigation stopped short of what the change's risk called for>
 ```
 
 ## Posting comments on a pull request

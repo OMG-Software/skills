@@ -4,7 +4,7 @@ Read this before reporting any finding. Most false positives are not invented bu
 
 ## Contents
 
-- The procedure (load-bearing facts, settle each, argue against it, grade)
+- The procedure (load-bearing facts, settle each, argue against it, grade, check the fix)
 - How deep to go (what counts as settled)
 - False positive patterns and the check that catches each
 - Adversarial verification by a fresh agent (required when subagents are available)
@@ -41,6 +41,8 @@ A fact is settled only when you can point at the line, doc or output that establ
 - **Search before claiming absence.** Search the whole repository, not only the diff, for callers, tests, handlers and checks, including registration tables, reflection, routes, build targets, other languages and the rest of the same change. Say what you searched for.
 - **Check external rules at the source.** For language semantics, recall the exact rule, not the gist (see the patterns below). For a library, read the version the lockfile pins: the vendored or installed source, or its docs for that version. For a spec or RFC, find the section. If you can't check it, it is not settled.
 - **Read the project's decision records** when the finding goes against something that looks deliberate: ADRs, `docs/`, architecture notes, comments next to the code, the PR description. A documented trade-off is not a defect in itself. You may still disagree with it, but say so as a question about the decision, citing it, not as a bug. The exception: if the decision conflicts with an applicable spec, stated requirement or security invariant (an authorization check removed for speed, say), report the conflict as a defect at its own severity and cite both the decision and the rule it breaks.
+  - **A decision refutes a finding only when it names this case and accepts what it costs:** an ADR's consequences, a threat model's residual risk, a comment that allows exactly this. "By design", "left to another component" or "that is core's policy" refutes nothing unless a document gives that component the job and the component does it, or an open issue owns it. Otherwise the gap stands, and the finding names who should own it.
+  - **One document that seems to allow the behaviour doesn't outweigh another that requires otherwise.** Read the other rule documents on the same subject (`project-rules.md`) before relying on one. Where two disagree, report the conflict as a question at the finding's rank, citing both.
 - **Run it** only if authorized and isolated: a unit test, a small program under a sanitizer, a REPL, the type checker. A reproduction beats reading only when running project-controlled code does not expose host credentials, mutate the working tree or access the network unexpectedly. Otherwise inspect statically and say why it was not run.
 
 ### 3. Argue against it
@@ -56,6 +58,10 @@ Before writing the comment, make the strongest case that the finding is wrong, t
 - **Confirmed:** every load-bearing fact is settled and you can cite where. Report it.
 - **Plausible:** only for a fact that cannot be reached from where you are: production config or data, another service's behaviour, a runtime condition you can't reproduce. Name that fact in the comment ("Plausible: confirmed if the queue is shared across tenants in production"). **If you could check the deciding fact with the tools you have (read a file, grep, run a test), you must check it now. It is not Plausible.** Writing "confirmed if X" and posting without looking at X is the most common cause of a false positive.
 - **Unsettled:** a load-bearing fact is still an assumption you could have checked but couldn't settle (for example, the code is too indirect to follow). Drop the finding, or, if being wrong would be costly, ask it as a question that names the specific fact: `[P2] MAJOR Can `user_id` be null when this is called from the webhook path?`, not a bug claim with a hedge.
+
+### 5. Check the fix you suggest
+
+A suggested fix is a claim too, and the author will apply it as written. Run the finding's failure scenario against the code as it would be after your fix, with the same actor and the same input. A fix that moves a check onto a value the same actor still writes, or covers the example but not the rest of the class, comes back as the next review's finding. If the fix you can see is not enough, say what it must achieve and leave the mechanism to the author.
 
 ## How deep to go
 
@@ -141,7 +147,9 @@ sandbox without unnecessary credentials or network access; otherwise inspect sta
    and writer, lock and unlock, migration up and down). Search the whole repository
    before accepting that anything is missing or unused. Read the library version the
    lockfile pins. Find the spec section. Read ADRs, design docs, comments and the rest
-   of the change. The table "False positive patterns" in
+   of the change. A design choice refutes the claim only if a document names this
+   case and accepts it, or gives the job to another component that does it. Read
+   every rule document on the subject before relying on one that seems to allow it. The table "False positive patterns" in
    <skill-dir>/references/verification.md lists the usual mistakes; check each one
    that applies. If the claim is that the change fails an analyser rule or a merge
    gate, the facts to falsify are that the rule fires on this code and that the
@@ -163,6 +171,7 @@ one to stand. Don't refute on a hunch, and don't confirm on one either.
 ### Acting on the verdict
 
 - **`refuted`:** read the citation and the fact the verifier says is false. Drop the finding when the citation shows that fact is false *and* the claim depends on that fact on the path the claim is about. Check only those two things. Don't argue your way back to the finding past them; finding a reason the refutation "doesn't really apply" is the same mistake as explaining away a passing test. The refutation fails either check if the citation is wrong (the line doesn't exist or plainly says something else), or if it is accurate but about a fact the claim doesn't rest on: a guard on a different entrypoint, or validation of a different property. Then don't keep the finding on your own say-so. Start one more fresh verifier with the same brief plus the disputed citation, ask whether that citation contradicts the claim, and accept its verdict.
+- **A refutation that rests on a decision, not a fact** ("by design", "left to core", "the ADR puts it elsewhere"): apply the decision test in step 2 of the procedure. If the decision doesn't name and accept this case, or another document the finding relies on says otherwise, the refutation is about a fact the claim doesn't rest on. Start the extra verifier with the disputed citation and the other document. For a `[P1]` or `[P2]`, if that verifier also refutes only on a decision, report it as a question to the author at its rank, citing the decision, rather than dropping it. A security finding dropped because one document seemed to allow it is the costliest miss a review makes.
 - **`unsettled`:** settle the named fact yourself if your tools reach it. If it shows the finding is wrong, drop it. If it supports the finding, start one more fresh verifier with the same brief plus where that fact is settled (`file:line`, doc section or command), and use its verdict in place of the first. If the fact is genuinely out of reach, the finding is at best Plausible and names that fact. Otherwise drop it.
 - **At most one extra verifier per finding.** The one started from `refuted` or `unsettled` gives the final verdict; never start a third. If it returns `unsettled`, the finding is Plausible when that fact is genuinely out of reach, and dropped otherwise.
 - **Questions:** a `holds` answer turns the question into a finding with the verifier's evidence. `unsettled` keeps it as a question. `refuted` drops it.
