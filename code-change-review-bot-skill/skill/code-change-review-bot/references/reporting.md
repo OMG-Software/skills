@@ -23,3 +23,16 @@ When torn between two labels, pick the less severe one (the higher number) and s
 Confidence is separate from severity. A finding is **Confirmed** (traced end to end or reproduced) or **Plausible** (credible path, but the deciding fact is out of reach, such as production config, another service or a runtime condition you can't reproduce). State it only when Plausible, together with what would confirm it. If you could check that yourself (read a file, search the repository), do it before reporting: the finding is then Confirmed or dropped. A Plausible `[P1] CRITICAL` still belongs at the top. `references/verification.md` has the full rules.
 
 A finding that hinges on something you can't see can be a question, ranked by what breaks if the answer is yes: "Can `user_id` be null when this is called from the webhook path?"
+
+## Classifying a finding
+
+Classify every finding along six attributes, each judged on its own. The rank is the overall priority that comes out of them.
+
+- **Severity:** the consequence if it happens, in a few words.
+- **Likelihood:** `high` (normal use hits it), `medium` (realistic but uncommon conditions) or `low` (rare conditions, or an attacker with unusual access).
+- **Confidence:** `Confirmed` or `Plausible`, as above.
+- **Blast radius:** `local` (one call or record), `feature` (one feature or user), `service` (one service or all its users) or `system` (several services, every tenant, or stored data at large).
+- **Actionability:** `fix` (a concrete change, given), `decision` (someone must choose; name the choice) or `accept` (no practical fix; track the risk).
+- **Attribution:** `introduced` (the change adds it), `worsened` (it existed and the change makes it worse or more likely), `exposed` (it existed but was unreachable or harmless, and the change makes it reachable or depends on it), or `pre-existing` (the change doesn't touch it; you found it while reviewing).
+
+Set the rank from severity, then move it by likelihood and blast radius. Confidence is stated, never used to move the rank. Only `introduced`, `worsened` and `exposed` findings count towards the verdict or block the merge. A `pre-existing` finding never blocks: mark it `(pre-existing)` at the start of its title and report it only where the host's format allows findings outside the diff. Otherwise put it in the summary. Put the classification in the host's fields where it has them, or else in one line at the start of the body: `<consequence> · likelihood <value> · <confidence> · blast radius <value> · <actionability> · <attribution>`.

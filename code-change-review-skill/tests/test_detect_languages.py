@@ -205,7 +205,7 @@ def _diff_sides(case: dict) -> dict[str, tuple[str, str]]:
 
 
 # Axes the eval corpus must keep a case for; extend it when a case for another axis lands.
-_EVAL_AXES = {"web", "caching", "messaging", "load-and-shutdown", "money", "time", "dependencies",
+_EVAL_AXES = {"web", "access", "cryptography", "caching", "messaging", "load-and-shutdown", "money", "time", "dependencies",
               "generated-output", "public-interfaces", "llm-calls", "data-ml"}
 
 
@@ -234,7 +234,7 @@ class AxisRoutingTests(unittest.TestCase):
         for path, text in (("mathutil/clamp.go", library), ("tools/count.py", cli)):
             with self.subTest(path=path):
                 chosen = set(ra.classify_axes(path, text, dl.classify(path)))
-                for axis in ("web", "caching", "messaging", "money", "llm-calls", "data-ml", "privacy"):
+                for axis in ("web", "access", "cryptography", "outbound-requests", "tenancy", "config-and-flags", "caching", "messaging", "money", "llm-calls", "data-ml", "privacy"):
                     self.assertNotIn(axis, chosen)
 
     def test_path_and_language_rules_need_no_contents(self):
@@ -249,6 +249,15 @@ class AxisRoutingTests(unittest.TestCase):
             "app/src/main/AndroidManifest.xml": "mobile",
             "notebooks/explore.ipynb": "data-ml",
             "src/components/Button.tsx": "ui",
+            "crates/iam-store/src/sessions.rs": "access",
+            "app/auth/views.py": "access",
+            "src/crypto/kem.rs": "cryptography",
+            "certs/server.pem": "cryptography",
+            "app/uploads/views.py": "files-and-processes",
+            "src/parser/header.rs": "parsing",
+            "fuzz/fuzz_targets/cookie.rs": "parsing",
+            "deploy/.env.production": "config-and-flags",
+            "config/settings.yaml": "config-and-flags",
         }
         for path, axis in cases.items():
             with self.subTest(path=path):
@@ -289,6 +298,20 @@ class AxisRoutingTests(unittest.TestCase):
             "store/store.go": ("package store\n\nfunc (s *Store) Get(key string) []byte {\n",
                                {"public-interfaces"}),
             "store/types.go": ("package store\n\ntype Report struct {\n", {"public-interfaces"}),
+            "store/revoke.rs": ("fn revoke_sessions_of(person: PersonId) {}\n", {"access"}),
+            "0011_grants.sql": ("CREATE POLICY own_rows ON iam.keys USING (true);\n", {"access"}),
+            "step.py": ("def start_step_up(action):\n", {"access"}),
+            "kem.rs": ("use ml_kem::MlKem1024;\n", {"cryptography"}),
+            "seal.go": ("block, _ := aes.NewCipher(key)\n", {"cryptography"}),
+            "client.py": ("requests.get(url, verify=False)\n", {"cryptography", "outbound-requests"}),
+            "run.go": ("cmd := exec.Command(\"tar\", \"-xf\", name)\n", {"files-and-processes"}),
+            "unpack.py": ("with zipfile.ZipFile(f) as z:\n    z.extractall(dest)\n", {"files-and-processes"}),
+            "hook.ts": ("await fetch(subscriber.url, { method: \"POST\" });\n", {"outbound-requests"}),
+            "load.py": ("data = pickle.loads(body)\n", {"parsing"}),
+            "feed.java": ("DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();\n", {"parsing"}),
+            "q.sql": ("SELECT * FROM invoices WHERE tenant_id = $1;\n", {"tenancy"}),
+            "flags.py": ("if feature_flags.enabled(\"new_checkout\"):\n", {"config-and-flags"}),
+            "main.rs": ("let url = std::env::var(\"DATABASE_URL\")?;\n", {"config-and-flags"}),
         }
         for path, (text, axes) in cases.items():
             with self.subTest(path=path):

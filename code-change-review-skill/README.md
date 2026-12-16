@@ -1,6 +1,6 @@
 # code-change-review-skill
 
-A Claude skill for reviewing code changes (diffs, branches, commits, PRs) across correctness, security, performance, reliability, compatibility, altitude, duplication, simplicity and tests. Language-specific guidance is loaded **only for the languages the change touches**, and checks that matter only for some kinds of code (web requests, caches, messaging, money and so on) are loaded **only when the change contains that kind of code**.
+A Claude skill for reviewing code changes (diffs, branches, commits, PRs) across necessity, correctness, architecture, design, security, performance, reliability, maintainability, verification, compatibility, operability, scope and long-term effects. Language-specific guidance is loaded **only for the languages the change touches**, and checks that matter only for some kinds of code (web requests, caches, messaging, money and so on) are loaded **only when the change contains that kind of code**.
 
 ## Layout
 

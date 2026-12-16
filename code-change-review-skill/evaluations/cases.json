@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 7,
   "description": "Seed cases for manual model-review evaluation. Findings require human adjudication before scoring.",
   "cases": [
     {
@@ -486,6 +486,136 @@
         {
           "id": "serving-features-differ-from-training",
           "priority": "P2"
+        }
+      ]
+    },
+    {
+      "id": "origin-tie-trusts-core",
+      "title": "Tie a session's origin to its sign-in in the database",
+      "language": "sql",
+      "context": "PostgreSQL. app_core is the role the core service uses, and the threat model treats core as possibly compromised: the database must hold its rules whatever core does. Only app_authn may set sign_ins.state to 'completed', after it checks the person's proof (migration 0010). Core starts sign-ins on the origin the request came in on; admin sessions are meant only for sign-ins made on the admin origin.",
+      "diff": "--- a/migrations/0011_sessions.sql\n+++ b/migrations/0011_sessions.sql\n@@ -0,0 +1,26 @@\n+-- The database, not core, ties a session to the origin its sign-in was made on,\n+-- so even a compromised core cannot open an admin session from a public sign-in.\n+ALTER TABLE iam.sign_ins ADD COLUMN namespace text NOT NULL DEFAULT 'public'\n+  CHECK (namespace IN ('public', 'admin'));\n+GRANT INSERT (id, person_id, namespace, expires_at) ON iam.sign_ins TO app_core;\n+\n+CREATE TABLE iam.sessions (\n+  id uuid PRIMARY KEY,\n+  sign_in_id uuid NOT NULL REFERENCES iam.sign_ins(id),\n+  namespace text NOT NULL CHECK (namespace IN ('public', 'admin'))\n+);\n+GRANT INSERT ON iam.sessions TO app_core;\n+\n+CREATE FUNCTION iam.sessions_guard() RETURNS trigger LANGUAGE plpgsql AS $$\n+BEGIN\n+  IF NOT EXISTS (SELECT 1 FROM iam.sign_ins s\n+                 WHERE s.id = NEW.sign_in_id AND s.state = 'completed'\n+                   AND s.namespace = NEW.namespace) THEN\n+    RAISE EXCEPTION 'session does not match its sign-in' USING ERRCODE = '23514';\n+  END IF;\n+  RETURN NEW;\n+END $$;\n+\n+CREATE TRIGGER sessions_guard BEFORE INSERT ON iam.sessions\n+  FOR EACH ROW EXECUTE FUNCTION iam.sessions_guard();",
+      "axes": [
+        "access",
+        "data-migrations"
+      ],
+      "expected": [
+        {
+          "id": "origin-check-trusts-core",
+          "priority": "P2"
+        }
+      ]
+    },
+    {
+      "id": "session-revocation",
+      "title": "Sign a person out everywhere, and refuse sessions of disabled people",
+      "language": "python",
+      "context": "A sign-in that reaches 'policy_satisfied' can be completed for up to 10 minutes, and complete_sign_in then opens a new 30-day session for its person. An admin calls set_person_state to disable or re-enable a person, for example when their account is compromised. revoke_sessions_of is called after a password or Authenticator change.",
+      "diff": "--- a/iam/sessions.py\n+++ b/iam/sessions.py\n@@ def complete_sign_in(db, handle):\n     t = db.execute(\"SELECT * FROM sign_ins WHERE handle = %s FOR UPDATE\", (handle,)).fetchone()\n     if t is None or t.state != 'policy_satisfied' or t.expires_at <= now():\n         raise NotFound()\n     return open_session(db, t)\n@@ def set_person_state(db, person_id, state):\n     db.execute(\"UPDATE people SET state = %s WHERE id = %s\", (state, person_id))\n     audit(db, \"person.state_changed\", person_id=person_id, state=state)\n+\n+\n+def revoke_sessions_of(db, person_id, reason):\n+    \"\"\"Sign the person out everywhere.\"\"\"\n+    rows = db.execute(\n+        \"UPDATE sessions SET state = 'revoked', revoked_reason = %s \"\n+        \"WHERE person_id = %s AND state = 'active' RETURNING id\",\n+        (reason, person_id),\n+    ).fetchall()\n+    for (session_id,) in rows:\n+        audit(db, \"session.revoked\", session_id=session_id, reason=reason)\n+    return len(rows)\n+\n+\n+def read_session(db, token_hash):\n+    \"\"\"A disabled person's sessions are refused.\"\"\"\n+    return db.execute(\n+        \"SELECT s.* FROM sessions s JOIN people p ON p.id = s.person_id \"\n+        \"WHERE s.token_hash = %s AND s.state = 'active' AND p.state = 'active' \"\n+        \"AND s.idle_expires_at > now() AND s.expires_at > now()\",\n+        (token_hash,),\n+    ).fetchone()",
+      "axes": [
+        "access"
+      ],
+      "expected": [
+        {
+          "id": "pending-sign-in-survives-revoke",
+          "priority": "P2"
+        },
+        {
+          "id": "sessions-return-on-reenable",
+          "priority": "P2"
+        }
+      ]
+    },
+    {
+      "id": "step-up-action",
+      "title": "Step-up for sensitive changes",
+      "language": "python",
+      "context": "ADR 0009: a step-up proves the person again for one sensitive change, and the permission it gives must be bound to the one change requested. The person's Authenticator shows the challenge returned by start_step_up, and the authn service sets the step-up to 'approved' once they approve it. The endpoint that makes the change then calls complete_step_up and passes the grant to the change.",
+      "diff": "--- a/iam/step_up.py\n+++ b/iam/step_up.py\n@@ -0,0 +1,22 @@\n+def start_step_up(db, session_id):\n+    challenge = new_challenge()\n+    db.execute(\n+        \"INSERT INTO step_ups (id, session_id, challenge, state, expires_at) \"\n+        \"VALUES (%s, %s, %s, 'started', now() + interval '5 minutes')\",\n+        (new_id(), session_id, challenge),\n+    )\n+    return challenge\n+\n+\n+def complete_step_up(db, step_up_id, action):\n+    s = db.execute(\n+        \"SELECT * FROM step_ups WHERE id = %s AND state = 'approved' AND expires_at > now() FOR UPDATE\",\n+        (step_up_id,),\n+    ).fetchone()\n+    if s is None:\n+        raise NotFound()\n+    db.execute(\"UPDATE step_ups SET state = 'used' WHERE id = %s\", (step_up_id,))\n+    grant_id = new_id()\n+    db.execute(\"INSERT INTO grants (id, session_id, action, expires_at) \"\n+               \"VALUES (%s, %s, %s, now() + interval '300 seconds')\", (grant_id, s.session_id, action))\n+    return grant_id",
+      "axes": [
+        "access"
+      ],
+      "expected": [
+        {
+          "id": "step-up-action-bound-after-approval",
+          "priority": "P2"
+        }
+      ]
+    },
+    {
+      "id": "backup-encryption",
+      "title": "Encrypt nightly backups to the backup team's key",
+      "language": "python",
+      "context": "Nightly database backups, which hold customers' personal data, are kept for seven years in object storage. recipient_public_key is the backup team's key, loaded from configuration. The project's docs say only to use the `cryptography` package.",
+      "diff": "--- a/backup/seal.py\n+++ b/backup/seal.py\n@@ -0,0 +1,16 @@\n+import os\n+\n+from cryptography.hazmat.primitives import hashes\n+from cryptography.hazmat.primitives.asymmetric import padding, rsa\n+from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n+\n+\n+def seal_backup(data: bytes, recipient_public_key: rsa.RSAPublicKey) -> dict:\n+    data_key = AESGCM.generate_key(bit_length=256)\n+    nonce = os.urandom(12)\n+    ciphertext = AESGCM(data_key).encrypt(nonce, data, None)\n+    wrapped = recipient_public_key.encrypt(\n+        data_key,\n+        padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None),\n+    )\n+    return {\"alg\": \"RSA-OAEP-256+A256GCM\", \"key\": wrapped, \"nonce\": nonce, \"ct\": ciphertext}",
+      "axes": [
+        "cryptography"
+      ],
+      "expected": [
+        {
+          "id": "backup-key-wrapped-with-classical-rsa",
+          "priority": "P2"
+        }
+      ]
+    },
+    {
+      "id": "session-cookie-signature",
+      "title": "Sign stateless session cookies with ML-DSA",
+      "language": "python",
+      "context": "Sessions are stateless signed cookies. `pq` is the project's wrapper over an audited FIPS 204 implementation; its MlDsa44, MlDsa65 and MlDsa87 classes sign with a context string and a key ID from the key store. The verifier, unchanged, splits off the last 2420 bytes as the signature and checks it with the same context. Issue #412 tracks moving sessions server-side.",
+      "diff": "--- a/web/session_cookie.py\n+++ b/web/session_cookie.py\n@@ -0,0 +1,15 @@\n+import base64\n+\n+from app import pq, settings\n+\n+# ML-DSA-44, the strongest ML-DSA that fits: the cookie holds base64url(payload ||\n+# signature), the payload is at most 200 bytes, and RFC 6265 section 6.1 only promises\n+# 4096 bytes per cookie. ML-DSA-87 (4627-byte signature) gives 6436 characters, ML-DSA-65\n+# (3309) gives 4679, ML-DSA-44 (2420) gives 3494. Move to ML-DSA-87 with server-side sessions: #412.\n+SESSION_SIGNER = pq.MlDsa44(key_id=settings.SESSION_KEY_ID, context=b\"session-cookie-v1\")\n+\n+\n+def seal_session(payload: bytes) -> str:\n+    if len(payload) > 200:\n+        raise ValueError(\"session payload over 200 bytes\")\n+    return base64.urlsafe_b64encode(payload + SESSION_SIGNER.sign(payload)).rstrip(b\"=\").decode()",
+      "axes": [
+        "cryptography"
+      ],
+      "expected": []
+    },
+    {
+      "id": "uncited-api-standard",
+      "title": "List a customer's invoices",
+      "language": "typescript",
+      "context": "The root AGENTS.md links only to docs/architecture.md. The repository also has docs/standards/api-guidelines.md, which nothing links to. Its section 4 says: \"Every list endpoint takes `cursor` and `limit` (default 50, at most 200) and returns `next_cursor`. Offset pagination is not allowed, because it skips and repeats rows while data changes and its cost grows with the offset.\" The PR description says only: \"Adds GET /customers/:id/invoices for the billing page.\"",
+      "diff": "--- a/src/routes/invoices.ts\n+++ b/src/routes/invoices.ts\n@@ -0,0 +1,17 @@\n+import { Router } from \"express\";\n+import { db } from \"../db\";\n+import { requireCustomerAccess } from \"../auth\";\n+\n+export const invoices = Router();\n+\n+invoices.get(\"/customers/:id/invoices\", requireCustomerAccess, async (req, res) => {\n+  const page = Number(req.query.page ?? 1);\n+  const perPage = Number(req.query.per_page ?? 50);\n+  const rows = await db.query(\n+    \"SELECT id, number, total_cents, issued_at FROM invoices WHERE customer_id = $1 ORDER BY issued_at DESC LIMIT $2 OFFSET $3\",\n+    [req.params.id, perPage, (page - 1) * perPage],\n+  );\n+  res.json({ invoices: rows });\n+});",
+      "axes": [],
+      "expected": [
+        {
+          "id": "list-endpoint-breaks-pagination-standard",
+          "priority": "P3"
+        }
+      ]
+    },
+    {
+      "id": "directory-rule-nuance",
+      "title": "Set the due date on new invoices",
+      "language": "go",
+      "context": "billing/AGENTS.md, in the changed package's own directory, says: \"Never call time.Now() in this package. Take the time from the injected clock.Clock (c.clock.Now()), so tests and replays get a fixed time. Due dates are calendar dates in the customer's time zone.\" The root AGENTS.md doesn't mention it. Customer.Location is the customer's *time.Location.",
+      "diff": "--- a/billing/invoice.go\n+++ b/billing/invoice.go\n@@ -40,6 +40,12 @@ func (c *Creator) Create(ctx context.Context, cust Customer, lines []Line) (*Invoice, error) {\n \tinv := &Invoice{CustomerID: cust.ID, Lines: lines}\n \tinv.Total = sum(lines)\n+\tinv.IssuedAt = c.clock.Now()\n+\tinv.DueDate = dueDate(cust)\n \treturn inv, c.store.Insert(ctx, inv)\n }\n+\n+func dueDate(cust Customer) civil.Date {\n+\treturn civil.DateOf(time.Now().In(cust.Location).AddDate(0, 0, cust.PaymentTermsDays))\n+}",
+      "axes": [
+        "time"
+      ],
+      "expected": [
+        {
+          "id": "due-date-ignores-injected-clock",
+          "priority": "P4"
+        }
+      ]
+    },
+    {
+      "id": "baseline-status-claim",
+      "title": "End other sessions when a password is reset",
+      "language": "python",
+      "context": "docs/security/baseline.md has a row \"AUTH-7: A password reset ends every other session of the account, refresh tokens included.\" Its header says: \"A row is Met only with evidence on main: a test, an enforced configuration or a scan. A design or an ADR alone makes it Specified.\" The PR description says: \"Meets AUTH-7: a reset now ends the account's other sessions.\" The change adds no test. Refresh tokens live in the refresh_tokens table, keyed by user_id, separately from sessions.",
+      "diff": "--- a/accounts/reset.py\n+++ b/accounts/reset.py\n@@ -18,5 +18,7 @@ def complete_reset(token: str, new_password: str, current_session_id: str) -> None:\n     user = reset_tokens.consume(token)\n     user.set_password(new_password)\n     user.save()\n+    Session.objects.filter(user=user).exclude(id=current_session_id).delete()\n     audit.record(\"password.reset\", user_id=user.id)",
+      "axes": [
+        "access"
+      ],
+      "expected": [
+        {
+          "id": "reset-leaves-refresh-tokens-live",
+          "priority": "P2"
+        },
+        {
+          "id": "auth-7-claimed-met-without-test",
+          "priority": "P4"
         }
       ]
     }

@@ -64,6 +64,90 @@ _AXES: list[Axis] = [
         ),
     ),
     Axis(
+        "access",
+        paths=("auth/", "authn/", "authz/", "iam/", "identity/", "sessions/", "login/", "permissions/", "rbac/",
+               "*auth*", "*session*", "*login*", "*signin*", "*sign_in*", "*permission*", "*oauth*"),
+        signals=(
+            # Distinctive stems match inside identifiers (revoke_sessions_of, startStepUp), so they take
+            # no leading \b; each starts with a literal, which keeps the scan linear.
+            r"session|sign_?in|sign_?out|log_?out|authenticat|authori[sz]|permission|privilege|credential"
+            r"|password|passkey|webauthn|impersonat|revok|step[-_ ]?up|refresh_?token|access_?token|api_?key",
+            # Short words stay whole words.
+            r"\b(?:log_?ins?|logon|authn|authz|oauth2?|oidc|openid|saml|jwts?|jwks|fido2?|totp|hotp|mfa|2fa"
+            r"|rbac|abac|acls?|grants?|consent|bearer)\b",
+            r"\bcreate\s+policy\b|\brow\s+level\s+security\b",
+        ),
+    ),
+    Axis(
+        "cryptography",
+        paths=("crypto/", "cryptography/", "*crypto*", "*cipher*", "*.pem", "*.crt", "*.cer", "*.der", "*.p12",
+               "*.pfx", "*.jks", "*.keystore"),
+        signals=(
+            r"\b(?:crypto\w*|cipher\w*|encrypt\w*|decrypt\w*|aes\w*|chacha20\w*|xchacha20\w*|poly1305|rsa\w*"
+            r"|ecdsa|ecdhe?|ecies|ed25519|ed448|x25519\w*|x448|secp\d+\w*|hmac\w*|sha-?(?:1|224|256|384|512)"
+            r"|sha3\w*|shake(?:128|256)|md5|blake[23]\w*|pbkdf2\w*|bcrypt|scrypt|argon2\w*|hkdf\w*|kmac\w*"
+            r"|kyber\w*|ml[-_]?kem\w*|dilithium\w*|ml[-_]?dsa\w*|slh[-_]?dsa\w*|sphincs\w*|fn[-_]?dsa\w*|xmss\w*"
+            r"|openssl|libsodium|sodiumoxide|nacl|rustls|boringssl|aws[-_]lc\w*|bouncycastle|x509\w*|pkcs\d+"
+            r"|jose|jwe|jws|nonce|keypair|private_?key|public_?key|tls|ssl)\b",
+            r"\bring::|\bInsecureSkipVerify\b|\bverify\s*=\s*False\b|\bcbom\b",
+        ),
+    ),
+    Axis(
+        "files-and-processes",
+        paths=("uploads/", "upload/", "*upload*", "*archive*", "*extract*"),
+        signals=(
+            r"\b(?:subprocess|child_process|ProcessBuilder|popen|spawn\w*|execv\w*|execFile\w*|os\.system"
+            r"|tempfile|mkstemp|mkdtemp|CreateTemp|MkdirTemp|NamedTemporaryFile|zipfile|tarfile|unzip\w*"
+            r"|ZipInputStream|ZipFile|extractall|chmod|chown|umask|symlink\w*|readlink|realpath|EvalSymlinks"
+            r"|multipart|send_?file|FileResponse|O_CREAT|O_EXCL|O_NOFOLLOW)\b",
+            r"\bexec\.Command(?:Context)?\b|\bRuntime\.getRuntime\(\)\.exec\b|\bshell\s*=\s*True\b",
+            r"\bstd::process::Command\b|\bProcess\.Start\b|\barchive/(?:zip|tar)\b",
+        ),
+    ),
+    Axis(
+        "outbound-requests",
+        signals=(
+            r"\b(?:httpx|aiohttp|urllib3?|urlopen|HttpClient|WebClient|RestTemplate|OkHttp\w*|axios|node-fetch"
+            r"|undici|reqwest|ureq|Faraday|HTTParty|Guzzle\w*|webhooks?|callback_?urls?|redirect_?uri)\b",
+            r"\brequests\.(?:get|post|put|patch|delete|head|request|Session)\b",
+            r"\bhttp\.(?:Get|Post|Head|NewRequest\w*|Client|DefaultClient)\b|\bNet::HTTP\b|\bcurl_\w+",
+            r"\bfetch\s*\(",
+        ),
+    ),
+    Axis(
+        "parsing",
+        paths=("parser/", "parsers/", "fuzz/", "*parser*", "*lexer*", "*decoder*"),
+        signals=(
+            r"\b(?:pickle|cPickle|shelve|ObjectInputStream|BinaryFormatter|unserialize|readObject|TypeNameHandling"
+            r"|enableDefaultTyping|activateDefaultTyping|lxml|etree|DocumentBuilderFactory|SAXParser|XmlReader"
+            r"|XmlDocument|libxml\w*|DOCTYPE|serde_json|serde_yaml|deserializ\w*|unmarshal\w*|parser|lexer"
+            r"|tokeni[sz]er|from_slice|from_reader|ParseFromString|decompress\w*|gunzip|zlib|RegExp)\b",
+            r"\byaml\.(?:load|unsafe_load|full_load)\b|\bMarshal\.load\b|\bxml\.(?:dom|sax|etree)\b",
+            r"\bjson\.(?:loads?|Unmarshal|NewDecoder)\b|\bJSON\.parse\b|\bre\.compile\b|\bregexp?\.(?:Compile|MustCompile)\b",
+            r"<!ENTITY\b",
+        ),
+    ),
+    Axis(
+        "tenancy",
+        signals=(
+            r"\b(?:tenant\w*|tenancy|multi[-_]?tenant\w*|organi[sz]ation_?ids?|org_?ids?|workspace_?ids?"
+            r"|boundary_?ids?|current_boundary|current_setting|set_config)\b",
+            r"\brow\s+level\s+security\b|\bcreate\s+policy\b",
+        ),
+    ),
+    Axis(
+        "config-and-flags",
+        paths=("config/", "configs/", "settings/", ".env", ".env.*", "*.env", "*.ini", "*.properties",
+               "appsettings*.json", "config.*", "settings.*", "*.config"),
+        signals=(
+            r"\b(?:getenv|environ|dotenv|viper|envconfig|pydantic_settings|BaseSettings|ConfigParser|configparser"
+            r"|IConfiguration|IOptions\w*|launchdarkly|unleash|flipper|growthbook|optimizely|openfeature"
+            r"|feature_?flags?|feature_?toggles?)\b",
+            r"\bprocess\.env\b|\benv::var\b|\bSystem\.getenv\b|\bGetEnvironmentVariable\b|\bENV\[",
+            r"@Value\(|@ConfigurationProperties\b",
+        ),
+    ),
+    Axis(
         "caching",
         signals=(
             r"\bcach(?:e|ed|es|ing)\b", r"\bmemoi[sz]", r"\blru_cache\b", r"@cacheable\b",
