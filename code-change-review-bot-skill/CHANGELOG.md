@@ -16,6 +16,7 @@
   - the map of 30 evaluation axes, with new sections for completeness, resource lifecycle, data integrity, dependency management, compliance, portability, observability, reversibility and testability;
   - "How far to investigate" (depth, breadth, time, conditions).
 - `references/reporting.md`: every finding is classified by severity, likelihood, confidence, blast radius, actionability and attribution. A `pre-existing` finding never blocks the merge.
+- Shared from code-change-review: `review-angles.md` checks separators inside values, degraded results treated as complete, saved conclusions whose inputs changed, and tool flags the oldest supported version lacks.
 
 - Shared from code-change-review: `axes/web.md` accepts a required custom request header as a CSRF defence for a script-only API.
 - New skill: code-change-review for automated pull request reviewers. It shares `review-angles.md`, `axes/` and `languages/` with code-change-review (copied by `scripts/sync_shared.py`, checked in CI) and has its own `SKILL.md`, `verification.md` and `reporting.md`, without the steps a host does itself or a bot can't run.

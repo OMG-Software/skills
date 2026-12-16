@@ -84,6 +84,7 @@ The classification of each finding (severity, likelihood, confidence, blast radi
 - Unit mismatches at every boundary: cents versus whole units, ms versus s versus ns, bytes versus KiB versus KB, degrees versus radians. Read the callee's definition or the config key's documentation for the unit; a bare `timeout=30` or `amount=1999` says nothing.
 - Precision across boundaries: 64-bit integers (IDs, nanosecond timestamps) sent as JSON numbers to JavaScript lose precision above 2^53; a narrower column, field or type truncates.
 - Integer division where a fraction was meant; percentages stored as 0–1 in one place and 0–100 in another.
+- Separators inside values: where a value is written into a format that separates by newline, space, tab or NUL (a line-based batch protocol, a header, a CSV row, a log line), what if the value contains that separator, or a lone `\r`? Reading it back must give the same value, or the value must be refused or sent another way. Two readers of the same data must treat `\r\n`, a bare `\r` and a missing final newline alike.
 
 ### Intent fidelity and completeness
 - Does the change do what the description says, *completely*? Look for missed call sites, a rename half done, a flag added but never read.
@@ -107,6 +108,7 @@ The classification of each finding (severity, likelihood, confidence, blast radi
   - Then follow how that failure comes out: a step that finds no row and turns it into `Internal` (`.expect`, `ok_or(Internal)`, an `unreachable!`), or a constraint or trigger error passed through unmapped. Check each pair separately; one finding of this kind doesn't cover the others.
 - Error messages: useful to the operator, safe for the end user (no stack traces or internals), and right for every case that reaches them. Advice written for one caller ("create the file, then extend it with edits") misleads when a different tool or input lands on the same message.
 - Fallbacks obey the limits they enforce: a refusal, placeholder or truncated result must itself fit the configured cap at the smallest supported setting, or the fallback fails exactly where it was meant to recover. A compact form that drops identifying fields (a call ID) loses its meaning when replayed later.
+- Degraded results: when a fallback, failover or retry gives a result with weaker guarantees than the normal path (only part of what was asked, such as a listing cut short, or a model answer given without the tools it was meant to use), does the code that uses the result know? It must not act on it as it would on a full one: an absence in a truncated listing proves nothing, and an answer that never read the code is not a review of it. A fallback that is only slower, or takes another route to the same complete answer, is not degraded.
 - Resource cleanup on *every* path, including error paths ("Resource lifecycle" has the detail).
 - Fail safe: on an unexpected state, does the new code stop and leave things safe (deny, refuse, keep the old value), or carry on with a guess?
 - Failure isolation: how far does a failure in the new code reach? Look for one bad input, tenant or message that stalls a shared queue, pool or worker, a panic or unhandled exception in a shared process, a retry loop that multiplies load on a struggling dependency, or a new hard dependency on a service the caller used to survive without.
@@ -124,6 +126,7 @@ The classification of each finding (severity, likelihood, confidence, blast radi
 - Lock ordering (deadlock), locks held across I/O or awaits. Write down the order in which each transaction or code path takes its locks, implicit ones included: a database foreign-key check locks the referenced row, a trigger takes whatever its body takes, and an advisory or application lock taken in a helper counts too. Then compare each pair of paths that can run at once. Two paths that take the same two locks in opposite orders can deadlock, and a comment that says "none deadlocks" is a claim to check this way.
 - Async ordering assumptions: un-awaited promises or tasks, fire-and-forget that loses errors.
 - Caches: invalidation on write, stampede, stale reads after update, and entries that outlive the permission that allowed them (see "Revocation and derived data", under Security).
+- Saved conclusions and their inputs: a result kept for later (a finding, a cache entry, an approval, a computed status) must be checked again when anything it was worked out from changes, not only its own file, key or record. A conclusion about a caller can be made wrong by a change to its callee alone.
 
 ### Data integrity
 - Invariants: for each rule the data must obey (uniqueness, references, ranges, legal states, totals that must balance), find where it is enforced. A database constraint or trigger holds against every writer. A check in application code races, and any other writer or a raw script bypasses it.
@@ -176,6 +179,7 @@ The classification of each finding (severity, likelihood, confidence, blast radi
 - Serialized data at rest: can the new code read old data, and can old code (during a rollout or downgrade) read new data? Check the largest record the new code can write once encoded (escaping, multi-byte characters, framing), not a typical one: a raised size limit can produce records an older reader or another service rejects.
 - Enum or union additions: do consumers handle unknown values?
 - Semver: does the change match the version bump?
+- Tool and runtime versions: a flag, option or feature of an external tool, runtime or library (a `git` or compiler flag, a standard-library function, an API field) that the oldest version the project supports lacks. Where the project checks a minimum version, the tests and every code path must respect it too: a test fixture that uses a newer flag fails, rather than skips, on a version the code itself would refuse.
 
 ### Portability
 - Supported environments are the ones the project promises: operating systems, CPU architectures, language and runtime versions (a minimum Rust, Python, Node or Java version), database engine versions, browsers and devices. Find them in the README, the CI matrix and package metadata (`rust-version`, `python_requires`, `engines`).
