@@ -131,10 +131,10 @@ Every report carries a step ledger: one line per workflow step in `SKILL.md`, in
 | Checks | every check and analyser alert read at the pinned head, and every leg that did not run named |
 | Intent | the description, commits, closed issues and cited requirements read, clause by clause |
 | Completeness | the diff reconciled with the provider's file count |
-| Axes and references | the core checklist, language files and axes loaded, and named |
-| Context | surrounding code, definitions, callers, rules and history read; upgraded dependencies compared between pins; code only a skipped leg builds read |
+| Axes and references | the core checklist, language files and axes loaded in full, and named; a file read only in part is named with the part read |
+| Context | surrounding code, definitions, callers, rules (with `project-rules.md`) and history read; upgraded dependencies compared between pins; code only a skipped leg builds read |
 | Angles | every evaluation axis covered, and the sweep repeated until it added nothing |
-| Verification | every reported finding verified at the selected depth |
+| Verification | `verification.md` read, and every reported finding verified at the selected depth |
 
 Record the feedback counts too: how many items were read from each source, how many reported defects were verified, and how many of those are still present.
 

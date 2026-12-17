@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- From a review whose second pass, by another reviewer, found four defects in new CI gate code:
+  - `review-angles.md`: new "New checks and gates" (a check that can pass without checking; a wrapper around another tool's syntax must match its parser), matching by a shortened name, and skip lists as copies of one rule.
+  - `project-rules.md`: check every instance of what a rule governs, not only the first. `verification.md`: precedent refutes nothing.
 - Shared from code-change-review, from defects another reviewer found on a PR after this bot approved it:
   - `review-angles.md`: a failed read is not an empty one; the code is checked against the PR's own ADR; an outcome after the commit point is not an ordinary failure; checks above a retry; readers need the writer's lock; copies of one rule (client checks, mocks, ports) must agree; approved text is shown with hidden characters visible; new values in shared persistent files break rollback; concurrency tests observe contention.
   - `axes/ui.md`: responses that land after newer input, refreshes during a busy view, and editing an item changed elsewhere. `axes/cross-platform.md`: Windows sharing violations and replacing open files. `axes/time.md`: timestamps compared as text.

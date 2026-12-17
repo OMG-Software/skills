@@ -7,7 +7,7 @@ Language-agnostic, and loaded for every review: these angles apply to almost any
 - Tier 1: Is it right? (correctness, intent and completeness, errors and failure isolation, resource lifecycle, concurrency, data integrity, blast radius)
 - Tier 2: Is it safe to ship? (security, dependencies, compliance, compatibility, portability, operability, observability, reversibility)
 - Tier 3: Is it the right change, made the right way? (necessity and scope, performance and scalability, architecture, design, duplication, simplicity, consistency, maintainability, long-term consequences)
-- Tier 4: Is it verified? (testability, tests, evidence, weakened verification, docs)
+- Tier 4: Is it verified? (testability, tests, evidence, weakened verification, new checks and gates, docs)
 - How far to investigate (depth, breadth, time, conditions)
 
 ## Evaluation axes
@@ -35,7 +35,7 @@ Each evaluation axis is a different way a change can succeed or fail. Cover ever
 | Complexity | Is its complexity justified by the problem? | Tier 3, Simplicity and over-engineering |
 | Consistency | Does it conform to established patterns and conventions? | Tier 3, Consistency |
 | Testability | Can its behaviour be independently verified? | Tier 4, Testability |
-| Test coverage | Is there sufficient evidence of correctness? | Tier 4, Tests; Evidence for claims; Weakened verification |
+| Test coverage | Is there sufficient evidence of correctness? | Tier 4, Tests; Evidence for claims; Weakened verification; New checks and gates |
 | Observability | Can its behaviour and failures be understood at runtime? | Tier 2, Observability |
 | Operability | Can it be deployed, configured and supported safely? | Tier 2, Operability; axes/config-and-flags.md |
 | Portability | Does it work across supported environments? | Tier 2, Portability; axes/cross-platform.md |
@@ -80,6 +80,7 @@ The classification of each finding (severity, likelihood, confidence, blast radi
 - Null, undefined or missing values on every new path, including optional fields from external input.
 - A failed read is not an empty one. An error, a zero-length or truncated file, or data that doesn't parse must not be treated as "nothing stored" or "deleted": the next write then replaces the real data, or the user is told their data is gone. Find every place that turns a read failure into an empty value (`unwrap_or_default()`, `?? []`, `except: return {}`), and check that the writer can really leave that empty state.
 - Equality semantics: reference versus value, float comparison, case sensitivity, locale.
+- Matching by a shortened name: a key compared after dropping its namespace (the last part of a dotted ID, a file's basename, a short rule or package name) also matches same-named items from another source. Compare the full identity, or refuse a short name that more than one item has.
 - State machines: every transition handled, no unreachable or stuck states.
 - Copy/paste slips: a variable reused from the block above when it should be the new one.
 - Unit mismatches at every boundary: cents versus whole units, ms versus s versus ns, bytes versus KiB versus KB, degrees versus radians. Read the callee's definition or the config key's documentation for the unit; a bare `timeout=30` or `amount=1999` says nothing.
@@ -146,7 +147,7 @@ The classification of each finding (severity, likelihood, confidence, blast radi
 - Changed defaults: who relied on the old one?
 - Shared code (utils, base classes, middleware): the change applies to every consumer, not only the one the author had in mind.
 - Sibling implementations: where several implementations take the same input (provider adapters, storage backends, platform ports, parsers for two wire formats), follow the unusual input the change is about (malformed, oversized, empty, an object where a string belongs) through each one. They should reach the same outcome, or the difference should be stated. A rule added in one adapter often leaves another rejecting, or accepting, that input before the new rule runs. Guards too: when a new path creates or changes a guarded resource, list the other paths that do (add, update, remove, replay or recovery, import; CLI, UI, API) and compare checks: one the older paths make and the new one omits is a finding if it guards an invariant the new path can also violate (a uniqueness check does not apply to a removal). For overlap, containment or uniqueness between two kinds of record, check both creation orders. Sibling queries too: where several queries in a module read or change the same rows, put their `WHERE` clauses side by side. A filter that one of them needs, such as live rows only, this tenant only, or the parent still active, usually belongs in the others. One that has it while a new sibling lacks it is a finding.
-- Copies of one rule: the same rule often lives in several places, such as a client-side check of a server rule (trimming, size limits, allowed characters), a mock or fake backend the UI tests run against, and a port of the same logic in another language. Put each copy beside the code it mirrors and compare them at the edges: Unicode whitespace, multi-byte limits, the empty case, error and conflict responses, and derived fields recomputed on each read. A copy that disagrees makes the UI offer what the server refuses, or lets tests pass against behaviour production doesn't have. Docs and ADRs are copies too ("Documentation", below).
+- Copies of one rule: the same rule often lives in several places, such as a client-side check of a server rule (trimming, size limits, allowed characters), a mock or fake backend the UI tests run against, and a port of the same logic in another language. Put each copy beside the code it mirrors and compare them at the edges: Unicode whitespace, multi-byte limits, the empty case, error and conflict responses, and derived fields recomputed on each read. Skip lists are copies too: a check's own exclusions must be exactly those of what it guards (a suppression check that skips every `third_party/` folder, while the scan skips only one). A copy that disagrees makes the UI offer what the server refuses, or lets tests pass against behaviour production doesn't have. Docs and ADRs are copies too ("Documentation", below).
 
 ## Tier 2: Is it safe to ship?
 
@@ -321,6 +322,11 @@ The change can make the existing safety net weaker as well as adding to it. Chec
 - Flakiness hidden rather than fixed: retries, longer sleeps or `rerun` markers added to a test that sometimes fails, without finding why.
 - CI and tool config: `continue-on-error`, `|| true`, `allow_failure`, a check removed from the required list, a coverage or lint threshold lowered, a rule disabled, files added to an exclude list, a type checker relaxed (`strict` off, a new blanket `ignore`).
 - Mocks widened so the test no longer touches the code under change.
+
+### New checks and gates
+A scanner, linter, guard script or required job the change adds is verification too, and can be weak from the start:
+- A check that can pass without checking. List every way the tool can examine less than it should and still succeed: timeouts and per-file or per-rule thresholds after which it skips the rest, parse errors, crashes reported as warnings, files skipped or excluded, zero targets found, a severity or rule-set filter that drops results. Each must fail the job, or be stated as a known limit where the gate's users will see it.
+- A wrapper around another tool's syntax. Code that pre-checks or re-implements what another tool reads (suppression comments, ignore files, config syntax, rule IDs) must agree with that tool's own parser at the pinned version: case, word boundaries, comment forms, what a bare form means, path scope, and the namespace of identifiers. Read the tool's source or documentation for that version, not the wrapper's idea of it. Where the two disagree, the gap is what the gate lets through.
 
 ### Documentation
 - README, API docs, changelog and migration notes updated for user-visible changes.
