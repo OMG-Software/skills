@@ -18,6 +18,8 @@ Severity is a priority rank from `[P1]` (most severe) to `[P5]` (least severe), 
 
 A change that fails a gate the project enforces cannot merge as it stands, so the finding is at least `[P2] MAJOR` however small the real risk. A gate counts as enforced when it is a required check, or when it is an analyser's quality gate (such as SonarQube's) that the project shows it keeps passing. The evidence is in its docs (`AGENTS.md`, `CONTRIBUTING.md` or the like say so), or in its recent history (commits that fix the analyser's alerts before merging). An advisory analyser that meets none of these is ranked by real risk like any other finding. The `[P2]` floor holds before the gate has run, when the new code plainly breaks a rule the gate enforces. Word the claim as the gate failing, not as an exploit ("`--deb` and `--output` trip `pythonsecurity:S8707`, which the SonarQube quality gate enforces"). A verifier can then refute it only by showing that the rule doesn't fire or that the gate isn't enforced. In the body, rate the real risk on its own ("the real risk is low because only the release job passes these paths"). The rule below, to pick the less severe of two labels, does not lower it: the gate, not the reviewer, decides that it blocks. A false alarm from the analyser is still `[P2]`, with the fix being to suppress it the way the project records suppressions, since it blocks until someone does.
 
+A required build that cannot compile, on any platform, target or configuration the project ships, is at least `[P1] CRITICAL`: nothing ships from it. This holds when the leg that builds it was skipped or did not run, and the defect was found by reading (`axes/cross-platform.md`, "Platform-gated code and skipped CI legs"). A skipped leg is never a reason to rank it lower or to file it as a process note.
+
 `(Defect)` versus `(Quality)` depends on whether the code behaves wrongly, not on what kind of work the fix is. A missing test is `[P4] MINOR (Quality)` on its own; if the untested code is actually broken, report the bug at its own rank and mention the missing test in the fix.
 
 Documentation behaves wrongly when someone acts on it. A false claim that an operator, user or integrator will follow (a recovery step that doesn't recover, a wrong error code to search for, a compatibility promise the format breaks) is a `(Defect)`, ranked by what following it causes, on the same scale as code: `[P3]` usually, `[P2]` when following it leaves them stuck in normal use, and `[P1]` when following it in normal use loses or corrupts data (a recovery step that deletes the only copy). Stale or imprecise wording that changes no one's action is `[P4] MINOR (Quality)`.
@@ -114,18 +116,59 @@ python <skill-dir>/scripts/check_pr_revision.py --repo <owner/repo> --pr <n> \
 
 The helper requires an unchanged head. If only the base tip advanced, it queries GitHub's compare API for `merge_base_commit.sha` and accepts the review **only if the merge-base remains identical**; it rechecks the PR refs to detect a base move during that query. A changed merge-base, absent response, inaccessible fork commit or timed-out query stops publication. An unrelated base advance with the *same* merge-base leaves the reviewed diff intact, but new base code can still affect integration compatibility. For high-stakes reviews whose conclusions depend on base-branch context, add `--strict-base` to reject **any** base-tip movement. On failure, re-review the affected revision, regenerate line anchors and reverify findings. Use `reviewed_head_sha` as `commit_id`, never the latest SHA. A preflight check cannot eliminate the race after it; enforce revision matching in the host's posting queue when possible and report staleness if the server rejects an anchor.
 
+## CI legs that did not run
+
+A CI leg that was skipped, cancelled or never started at the pinned head is not a pass. Name each one in the verdict, with what it builds or tests and what in the change that leaves unverified. A verdict that depends on such a leg is conditional on it ("Merge after fixes. The Windows build did not run; `src/platform/windows.rs` was checked by reading only."). Code that only that leg builds is checked by reading, and a defect found that way is a finding at its own rank.
+
+## Step ledger
+
+Every report carries a step ledger: one line per workflow step in `SKILL.md`, in this order, each marked `done`, `skipped` with the reason, or `n/a` with why the step had nothing to do. Where a step couldn't be done as written, mark it done, say what you did instead and what that leaves unverified.
+
+| Step | Done means |
+|---|---|
+| Pin | head, base and merge-base recorded (or the local diff fixed) |
+| Feedback | top-level comments, review summaries and inline threads read, and each defect they report verified at the pinned head |
+| Checks | every check and analyser alert read at the pinned head, and every leg that did not run named |
+| Intent | the description, commits, closed issues and cited requirements read, clause by clause |
+| Completeness | the diff reconciled with the provider's file count |
+| Axes and references | the core checklist, language files and axes loaded, and named |
+| Context | surrounding code, definitions, callers, rules and history read; upgraded dependencies compared between pins; code only a skipped leg builds read |
+| Angles | every evaluation axis covered, and the sweep repeated until it added nothing |
+| Verification | every reported finding verified at the selected depth |
+
+Record the feedback counts too: how many items were read from each source, how many reported defects were verified, and how many of those are still present.
+
+A step that was skipped and not listed makes the report false. Steps 1–3 of `SKILL.md` (pin through context) are what every finding and every "no issues" rests on, so a review that skipped any of them cannot get an unqualified verdict: use **Incomplete review**, or make the verdict conditional on the skipped step. For a local change with no pull request, Feedback and Checks are `n/a`.
+
+## Skill gaps
+
+End the report with a short **Skill gaps** list: each check you had to invent because no loaded file covered the change, and each instruction that didn't fit it (a command this host can't run, a step with nothing to act on), one line each with what you did instead. Its reader is the skill's owner, who folds it back into the skill. Write "None" when there were none. A gap never lowers the verdict's bar: if the deciding check isn't in the skill and wasn't done, the verdict says so.
+
 ## Text report template
 
 ```markdown
 ## Review: <short description of the change>
 
-**Verdict:** <Ready to merge | Merge after fixes | Needs rework | Incomplete review>, judged on the change's own findings (introduced, worsened or exposed), never on pre-existing ones. <One sentence on the most important issue, why it's clean, or which material was unavailable. Use Incomplete review when change-set coverage cannot be established. Say Ready to merge only when every gating check has passed. While one fails, the verdict is not Ready to merge. While one is still running, name it and its state and make the verdict conditional on it ("Ready to merge once SonarQube passes; it is still running"), never a bare Ready to merge.>
+**Verdict:** <Ready to merge | Merge after fixes | Needs rework | Incomplete review>, judged on the change's own findings (introduced, worsened or exposed), never on pre-existing ones. <One sentence on the most important issue, why it's clean, or which material was unavailable. Use Incomplete review when change-set coverage cannot be established. Say Ready to merge only when every gating check has passed. While one fails, the verdict is not Ready to merge. While one is still running, name it and its state and make the verdict conditional on it ("Ready to merge once SonarQube passes; it is still running"), never a bare Ready to merge. Name every CI leg that was skipped, cancelled or did not run at the pinned head, and what it leaves unverified. A review that skipped any of steps 1–3 gets Incomplete review or a verdict conditional on the skipped step.>
 
 **Scope:** <what was reviewed, e.g. "PR #123 (feature/x → main), 14 files, +420/-85">. Languages: <list>. Axes: <axes loaded, or "none">. PR snapshots: <reviewed_head_sha>, <reviewed_base_sha>, <reviewed_merge_base_sha>.
 
 **Coverage:** <N fully inspected, N skimmed, N unavailable; any truncated or binary files and known gaps>.
 
 **Verification:** <mode and safe checks run>; <"N findings checked by fresh verifiers; M refuted and dropped." | "N findings checked by fresh verifiers; M refuted and dropped; K self-checked only, past the verifier-run budget." | "Not independently verified: <reason, e.g. no subagents available>.">
+
+**Feedback:** <N items read: C top-level comments, R review summaries, T inline threads; M reported defects verified, K still present (reported as findings, citing each report) | n/a: no pull request>.
+
+**Steps:**
+- Pin: <done | skipped: reason | n/a: reason; anything done instead, and what it leaves unverified>
+- Feedback: <…>
+- Checks: <…; legs that did not run>
+- Intent: <…>
+- Completeness: <…>
+- Axes and references: <…; the files loaded>
+- Context: <…>
+- Angles: <…>
+- Verification: <…>
 
 ### Findings
 
@@ -146,6 +189,9 @@ The helper requires an unchanged head. If only the base tip advanced, it queries
 ### Not covered
 - <Files skimmed or skipped, checks you couldn't run, assumptions made>
 - <Evaluation axes the change gave nothing to check, and any dimension (depth, breadth, time, conditions) where the investigation stopped short of what the change's risk called for>
+
+### Skill gaps
+- <A check you invented because no loaded file covered it, or an instruction that didn't fit this change, and what you did instead; "None" if there were none>
 ```
 
 ## Posting comments on a pull request

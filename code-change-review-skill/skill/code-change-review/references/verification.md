@@ -29,6 +29,7 @@ Write the finding as a chain: *this input or state* reaches *this code*, which *
 - **External rules:** what the language, library version, protocol or spec says.
 - **Intent:** whether the project decided this on purpose (ADR, design doc, comment, linked issue).
 - **Gates:** for a finding that the change fails a gate, two facts carry it. The analyser's rule fires on this code: an open alert at the reviewed revision, or code that matches what the rule flags. And the project enforces that gate (`references/reporting.md` says which gates count). Whether an attacker can reach the input is not one of these facts. It only rates the real risk in the body.
+- **CI legs that did not run:** a check that was skipped, cancelled or never started at the reviewed revision settles nothing, either way. It is not a pass, and it does not turn a finding about the code it would have built into a process note. A finding that such code cannot compile rests on two facts, both settled by reading: the build condition that compiles it (`cfg`, `#ifdef`, a build tag, a platform file name or target framework), and the definition at the pinned dependency version that it no longer matches (the trait, interface, signature or enum). Settled, the finding is Confirmed, not Plausible. Whether the leg that would build it is required decides the severity (`axes/cross-platform.md`, "Platform-gated code and skipped CI legs"), not whether the defect is real.
 
 ### 2. Settle each fact by reading or running something
 

@@ -46,6 +46,10 @@ class Axis:
 
 _ROUTE_DECORATOR = r"@\w+\.(?:route|get|post|put|delete|patch)\s*\("
 
+# Operating-system names used in platform-gated file names and build constraints.
+_PLATFORM_NAMES = ("windows", "win32", "linux", "darwin", "macos", "unix", "posix", "freebsd", "openbsd", "netbsd",
+                   "dragonfly", "solaris", "illumos", "aix")
+
 _AXES: list[Axis] = [
     Axis(
         "web",
@@ -321,7 +325,13 @@ _AXES: list[Axis] = [
     ),
     Axis(
         "cross-platform",
-        paths=("*.sh", "*.bash", "*.ps1", "*.psm1", "*.bat", "*.cmd", "makefile", ".gitattributes", ".editorconfig"),
+        paths=("*.sh", "*.bash", "*.ps1", "*.psm1", "*.bat", "*.cmd", "makefile", ".gitattributes", ".editorconfig",
+               # Platform-gated files, compiled or run only on one platform: Go's GOOS suffixes
+               # (_windows.go, _linux_amd64.go) and the same forms elsewhere (foo.windows.ts,
+               # windows.rs, sys/windows/).
+               *(f"*_{p}.*" for p in _PLATFORM_NAMES), *(f"*_{p}_*.*" for p in _PLATFORM_NAMES),
+               *(f"*.{p}.*" for p in _PLATFORM_NAMES), *(f"{p}.*" for p in _PLATFORM_NAMES),
+               *(f"{p}/" for p in _PLATFORM_NAMES)),
         languages=("shell",),
         signals=(
             r"\bos\.path\b|\bos\.sep\b|\bpathlib\b|\bPath\(|\bpath\.(?:join|resolve|sep|normalize)\b",
@@ -330,6 +340,18 @@ _AXES: list[Axis] = [
             r"\b(?:platform\.system|sys\.platform|process\.platform|runtime\.GOOS|target_os|RuntimeInformation|OSPlatform)\b",
             r"\bsubprocess\b|\bchild_process\b|\bexec\.Command\b|\bProcessBuilder\b|\bshell\s*=\s*True\b",
             r"\bencoding\s*=|\bgetpreferredencoding\b|\bsetlocale\b",
+            # Platform-gated code. Rust: cfg(windows), cfg(unix), cfg(any(feature = "x", target_family = "wasm")),
+            # cfg_attr and cfg! too, and [target.'cfg(windows)'.dependencies]. [^)\n]* stops at the
+            # first ")" so the scan stays linear.
+            r"\bcfg(?:_attr)?!?\s*\([^)\n]*\b(?:windows|unix|target_os|target_family|target_vendor|target_env)\b",
+            # C, C++, Objective-C, C# and Swift preprocessor lines: #ifdef _WIN32, #if defined(__APPLE__),
+            # #if WINDOWS, #if os(iOS). Indentation is [ \t]*, not \s*, as in public-interfaces.
+            r"^[ \t]*#[ \t]*(?:if|ifdef|ifndef|elif|elseif)\b[^\n]*(?:\b_WIN(?:32|64)\b"
+            r"|__(?:APPLE|linux|unix|ANDROID|FreeBSD|MACH)__|\b(?:WINDOWS|ANDROID|IOS|MACCATALYST|MACOS|LINUX)\b"
+            r"|\bos\s*\()",
+            # Go build constraints that name an operating system: //go:build windows, // +build !linux.
+            r"^//[ \t]*(?:go:build|\+build)\b[^\n]*\b(?:" + "|".join(_PLATFORM_NAMES) + r"|ios|android|js)\b",
+            r"\bOperatingSystem\.Is\w+|\bSupportedOSPlatform\b|\bos\.name\s*[!=]=",
         ),
     ),
     Axis(

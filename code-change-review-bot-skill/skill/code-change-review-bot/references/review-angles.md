@@ -162,6 +162,8 @@ The classification of each finding (severity, likelihood, confidence, blast radi
 ### Dependency management
 - Each new dependency must be needed: check that the standard library or an existing dependency can't already do it. It should also be maintained and widely used, carry a licence compatible with the project's, and be pinned in the lockfile. Check it comes from the expected registry under the expected name (typosquats), and turns on only the features it needs.
 - Weigh what it brings along (transitive dependencies, install scripts, native code) and any open security advisories. For an upgrade, read the changelog for breaking changes. `axes/dependencies.md` has the detail.
+- An upgrade changes code the diff does not show. Compare the dependency's public API and behaviour between the old and new pins, and find every use of what changed in this repository, including tests and code compiled only for some platforms, features or configurations (`axes/dependencies.md`, "Upgrades").
+- When the upgrade moves a contract to a new form (a handler that now accepts only a new variant and treats the old one as something else), search the dependency itself and this repository for every remaining producer of the old form that can still reach the new consumer: its CLI, automation and agent commands, scripted test doubles, other services. A producer left behind fails silently.
 
 ### Compliance
 - Find the policies, standards and obligations that apply to this code, including the ones nobody linked or cited (`project-rules.md` has how to find them and pick their rules by area). Look in the repository's docs, control or traceability matrices, PR template and decision records. They include:
@@ -299,12 +301,14 @@ Tier 3 findings are judgements, so they need the most care. Name the concrete co
 ### Evidence for claims
 - Behaviour the PR claims ("tested against PostgreSQL", "mutation checks failed as expected", "no change in latency", "fuzzed for 5 minutes") should have evidence you can see: a test in the change, a CI job that ran it at this revision, a benchmark in the description. A claim whose evidence is only the author's word is fine for a person's review, but say what you could not confirm. A claim that the visible evidence contradicts is a finding.
 - Coverage of the gates: CI jobs that skip on pull requests (sanitizers, fuzzing, slow suites) leave their claims unproven for this revision. Name them in the coverage note.
+- A leg that builds or tests a platform, target, feature set or configuration, and was skipped, cancelled or never ran at the pinned head (one gated on a label, a path filter or a manual trigger), leaves every part of the change that only it would build unverified. Check that code by reading (`axes/cross-platform.md`, "Platform-gated code and skipped CI legs") and name the leg in the verdict, not only in a process note.
 
 ### Weakened verification
 The change can make the existing safety net weaker as well as adding to it. Check every edit to tests, test config and CI in the change set, not only new tests:
 - Tests deleted, skipped (`skip`, `xfail`, `@Disabled`, `t.Skip`, `it.skip`, `#[ignore]`) or commented out. Deleting a test whose subject the change also deletes is fine; deleting or skipping a test of behaviour that still exists, especially one that was failing, hides a regression.
 - Assertions loosened: an exact value replaced by "not null", "contains" or a wider tolerance; an expected error removed; an `assert` turned into a log line.
 - Expected values rewritten to match new output: snapshot and golden files regenerated wholesale, or expected numbers edited, in a change that does not mean to change that behaviour. Each changed expectation needs a reason the intent covers.
+- Tests rewritten from one form to another: when many tests move from variant, type, function or contract `X` to `Y` (`Paths` becomes `Saved` across dozens of tests), the code under test now expects `Y`. Search the repository and the upgraded dependencies for every remaining producer of `X` that can still reach the new consumers: CLI, automation and agent entry points, scripted test doubles, other services. The rewritten tests no longer exercise those producers, which is how the old form survives.
 - Flakiness hidden rather than fixed: retries, longer sleeps or `rerun` markers added to a test that sometimes fails, without finding why.
 - CI and tool config: `continue-on-error`, `|| true`, `allow_failure`, a check removed from the required list, a coverage or lint threshold lowered, a rule disabled, files added to an exclude list, a type checker relaxed (`strict` off, a new blanket `ignore`).
 - Mocks widened so the test no longer touches the code under change.
