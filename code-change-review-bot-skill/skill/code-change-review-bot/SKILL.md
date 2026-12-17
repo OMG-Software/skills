@@ -107,7 +107,7 @@ Use the host's output format. Within it:
 - **Report every finding that clears the evidence bar**, down to the host's severity threshold, most severe first. Never drop a real finding to keep the list short: the host decides how many to post.
 - **The summary** says whether the change looks safe to merge, what it does, the biggest risk if any, and anything you could not cover. When the change is clean, say so plainly. Don't invent findings to look thorough.
 - **Name in the summary every CI leg that did not run**, and what it leaves unverified.
-- **Account for every step in a step ledger** in the summary, or in the host's field for it: one line per step (intent, feedback, checks, axes applied, context, angles, verification), each marked done, skipped (with the reason) or not applicable, with what you did instead where a step couldn't be done as written. Record how many feedback items you read and how many you verified. A step that was skipped and not listed makes the summary false. A review that skipped any of steps 1–3 does not call the change safe to merge without naming what it skipped.
+- **Account for every step in a step ledger** in the summary, or in the host's field for it: one line per step (change set: the revision and files the host gave you, and any that were missing or truncated; intent, feedback, checks, axes applied, context, angles, verification), each marked done, skipped (with the reason) or not applicable, with what you did instead where a step couldn't be done as written. Record how many feedback items you read and how many you verified. A step that was skipped and not listed makes the summary false. A review that skipped any of steps 1–3 does not call the change safe to merge without naming what it skipped.
 
 ## Principles
 

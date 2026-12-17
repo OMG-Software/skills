@@ -281,6 +281,47 @@ class AxisRoutingTests(unittest.TestCase):
             ra.classify_axes("bundle.js", text)
             self.assertLess(time.perf_counter() - start, 2.0)
 
+    def test_platform_gated_code_loads_cross_platform(self):
+        paths = ("src/windows.rs", "src/sys/windows/mod.rs", "pkg/term/term_windows.go", "pkg/term/term_linux_amd64.go",
+                 "app/save.windows.ts", "ui/widget_ios.swift", "ui/widget_android.kt", "app/Picker.android.js")
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertIn("cross-platform", ra.classify_axes(path, None, dl.classify(path)))
+        contents = {
+            "src/dialog.rs": '#[cfg(target_os = "windows")]\nimpl SaveDialog for Native {}\n',
+            "src/lib.rs": "#[cfg(windows)]\nmod win;\n",
+            "src/unix.rs": "#[cfg_attr(unix, path = \"u.rs\")]\nmod imp;\n",
+            "src/backend.rs": '#[cfg(feature = "windows-backend")]\nmod backend;\n',
+            "src/any.rs": '#[cfg(any(feature = "x", windows))]\nfn f() {}\n',
+            "src/check.rs": "if cfg!(unix) {}\n",
+            "Cargo.toml": "[target.'cfg(windows)'.dependencies]\nwinapi = \"0.3\"\n",
+            "src/a.c": "#ifdef _WIN32\n#include <windows.h>\n#endif\n",
+            "src/b.cpp": "  #if defined(__APPLE__) && X\n#endif\n",
+            "src/C.cs": "#if WINDOWS\nRegister();\n#endif\n",
+            "src/D.swift": "#if os(iOS)\nlet x = 1\n#endif\n",
+            "pkg/x.go": "//go:build windows\n\npackage x\n",
+            "pkg/y.go": "// +build !linux,!darwin\n\npackage y\n",
+            "pkg/z.go": "//go:build integration\n\npackage z\n",
+            "src/E.cs": "if (OperatingSystem.IsWindows()) { }\n",
+            "tool.py": "if os.name == \"nt\":\n    pass\n",
+        }
+        for path, text in contents.items():
+            with self.subTest(path=path):
+                self.assertIn("cross-platform", ra.classify_axes(path, text, dl.classify(path)))
+        for path, text in (("src/lib.rs", "#[cfg(test)]\nmod tests;\n"), ("src/a.c", "#ifdef DEBUG\n#endif\n"),
+                           ("src/window.rs", "fn draw() {}\n"), ("src/winner.rs", None),
+                           ("README.md", "Windows is supported.\n")):
+            with self.subTest(path=path, text=text):
+                self.assertNotIn("cross-platform", ra.classify_axes(path, text, dl.classify(path)))
+
+    def test_repeated_cfg_scans_in_linear_time(self):
+        # Each "cfg(" starts a candidate; an unbounded scan to the end of a line with no ")"
+        # makes the search quadratic in the line's length.
+        text = "// " + "cfg(" * 20_000 + "\n"
+        start = time.perf_counter()
+        self.assertNotIn("cross-platform", ra.classify_axes("src/lib.rs", text))
+        self.assertLess(time.perf_counter() - start, 2.0)
+
     def test_utf16_text_is_scanned(self):
         script = "aws ec2 describe-instances\n"
         for encoding in ("utf-16-le", "utf-16-be"):

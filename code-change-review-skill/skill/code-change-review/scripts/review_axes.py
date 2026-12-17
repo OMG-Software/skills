@@ -46,9 +46,9 @@ class Axis:
 
 _ROUTE_DECORATOR = r"@\w+\.(?:route|get|post|put|delete|patch)\s*\("
 
-# Operating-system names used in platform-gated file names and build constraints.
+# Platform names used in platform-gated file names (_windows.go, widget_ios.swift, Foo.android.js).
 _PLATFORM_NAMES = ("windows", "win32", "linux", "darwin", "macos", "unix", "posix", "freebsd", "openbsd", "netbsd",
-                   "dragonfly", "solaris", "illumos", "aix")
+                   "dragonfly", "solaris", "illumos", "aix", "ios", "android")
 
 _AXES: list[Axis] = [
     Axis(
@@ -340,17 +340,20 @@ _AXES: list[Axis] = [
             r"\b(?:platform\.system|sys\.platform|process\.platform|runtime\.GOOS|target_os|RuntimeInformation|OSPlatform)\b",
             r"\bsubprocess\b|\bchild_process\b|\bexec\.Command\b|\bProcessBuilder\b|\bshell\s*=\s*True\b",
             r"\bencoding\s*=|\bgetpreferredencoding\b|\bsetlocale\b",
-            # Platform-gated code. Rust: cfg(windows), cfg(unix), cfg(any(feature = "x", target_family = "wasm")),
-            # cfg_attr and cfg! too, and [target.'cfg(windows)'.dependencies]. [^)\n]* stops at the
-            # first ")" so the scan stays linear.
-            r"\bcfg(?:_attr)?!?\s*\([^)\n]*\b(?:windows|unix|target_os|target_family|target_vendor|target_env)\b",
+            # Platform- and feature-gated code. Rust: cfg(windows), cfg(unix), cfg(feature = "x"),
+            # cfg(any(feature = "x", target_family = "wasm")), cfg_attr and cfg! too, and
+            # [target.'cfg(windows)'.dependencies]. The scan after "cfg(" is capped at 200 characters:
+            # unbounded, a line of repeated "cfg(" with no ")" rescans the rest of the line from each one.
+            r"\bcfg(?:_attr)?!?\s*\([^)\n]{0,200}?\b(?:windows|unix|target_os|target_family|target_vendor|target_env"
+            r"|feature)\b",
             # C, C++, Objective-C, C# and Swift preprocessor lines: #ifdef _WIN32, #if defined(__APPLE__),
             # #if WINDOWS, #if os(iOS). Indentation is [ \t]*, not \s*, as in public-interfaces.
             r"^[ \t]*#[ \t]*(?:if|ifdef|ifndef|elif|elseif)\b[^\n]*(?:\b_WIN(?:32|64)\b"
             r"|__(?:APPLE|linux|unix|ANDROID|FreeBSD|MACH)__|\b(?:WINDOWS|ANDROID|IOS|MACCATALYST|MACOS|LINUX)\b"
             r"|\bos\s*\()",
-            # Go build constraints that name an operating system: //go:build windows, // +build !linux.
-            r"^//[ \t]*(?:go:build|\+build)\b[^\n]*\b(?:" + "|".join(_PLATFORM_NAMES) + r"|ios|android|js)\b",
+            # Go build constraints, which gate a file to a platform or a tag: //go:build windows,
+            # // +build !linux, //go:build integration.
+            r"^//[ \t]*(?:go:build|\+build)[ \t]+\S",
             r"\bOperatingSystem\.Is\w+|\bSupportedOSPlatform\b|\bos\.name\s*[!=]=",
         ),
     ),
