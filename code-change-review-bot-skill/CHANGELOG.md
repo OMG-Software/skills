@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- From a review of a dependency-upgrade PR that missed a Windows-only build break and an agent command still producing the old save variant, and never read two defects other reviewers had reported:
+  - Other reviewers' feedback, where the host supplies it, is a list of leads: each reported defect is verified, and one still present with no answer is a finding that cites its report.
+  - A CI leg that was skipped, cancelled or never started is unverified code: what only it builds is checked by reading, and the leg is named in the summary. `reporting.md`: a required build that cannot compile is at least `[P1]`. `verification.md`: such a finding is Confirmed by reading.
+  - Step 3 compares an upgraded dependency between its old and new pins and finds every use, and searches for every remaining producer of an old form after a migration.
+  - New "When the skill doesn't fit the change": the checklists are a floor, a step that can't be done as written gets the nearest check, and gaps are noted without lowering the bar. The summary carries a step ledger.
+  - Shared from code-change-review: `axes/dependencies.md` "Upgrades", `axes/cross-platform.md` "Platform-gated code and skipped CI legs", consumer-side upgrade checks in `languages/rust.md` and seven other language files, and the old-form search and skipped legs in `review-angles.md`.
 - Shared from code-change-review: the new `axes/access.md`, plus new checks in `review-angles.md`, `languages/sql.md` and `axes/data-migrations.md` (who writes what a guard compares, revocation of in-flight work, approval binding, tests that reach each guard, implicit locks, rollback notes).
 - On a re-review, check that each raised finding's fix closes its class and not just the example, and apply raised findings to the code the new commits add.
 - The PR description, the issue it closes and the requirements it cites are checked as claims.
