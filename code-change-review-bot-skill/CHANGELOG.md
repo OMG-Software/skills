@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Shared from code-change-review, from defects another reviewer found on a PR after this bot approved it:
+  - `review-angles.md`: a failed read is not an empty one; the code is checked against the PR's own ADR; an outcome after the commit point is not an ordinary failure; checks above a retry; readers need the writer's lock; copies of one rule (client checks, mocks, ports) must agree; approved text is shown with hidden characters visible; new values in shared persistent files break rollback; concurrency tests observe contention.
+  - `axes/ui.md`: responses that land after newer input, refreshes during a busy view, and editing an item changed elsewhere. `axes/cross-platform.md`: Windows sharing violations and replacing open files. `axes/time.md`: timestamps compared as text.
 - From a review of a dependency-upgrade PR that missed a Windows-only build break and an agent command still producing the old save variant, and never read two defects other reviewers had reported:
   - Other reviewers' feedback, where the host supplies it, is a list of leads: each reported defect is verified, and one still present with no answer is a finding that cites its report.
   - A CI leg that was skipped, cancelled or never started is unverified code: what only it builds is checked by reading, and the leg is named in the summary. `reporting.md`: a required build that cannot compile is at least `[P1]`. `verification.md`: such a finding is Confirmed by reading.

@@ -7,6 +7,7 @@ Load when the change builds file paths, runs processes or shell commands, reads 
 - Case sensitivity: two files differing only in case, or a lookup that works on macOS and Windows but not Linux.
 - Shell and process differences: `shell=True`, quoting, commands and flags that exist on one platform only, executable bits, `PATH` lookup.
 - Locale and encoding defaults: text read or written without an explicit encoding, number and date parsing that depends on the system locale.
+- File locking and replacement: on Windows, opening a file that another process holds open can fail with a sharing violation (`ERROR_SHARING_VIOLATION`, os error 32), and replacing or deleting a file that is open without delete sharing fails instead of succeeding. Code that counts only the lock call's "would block" as contention fails at once there instead of waiting. A comment that "a reader sees the whole old file or the whole new one" holds only where readers take the writer's lock, or the platform lets a rename replace an open file: check it on each platform.
 
 ## Platform-gated code and skipped CI legs
 
