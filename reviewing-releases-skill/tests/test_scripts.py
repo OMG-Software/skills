@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skill" / "reviewing-releases" / "scripts"
 
@@ -28,6 +29,10 @@ class InventoryAndPlanTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        # Ignore the machine's Git configuration: a global hook or signing rule would fail the fixture.
+        isolated = mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+        isolated.start()
+        self.addCleanup(isolated.stop)
         self.tmp = Path(tmp.name)
         self.repo = self.tmp / "repo"
         self.work = self.tmp / "work"
@@ -37,7 +42,7 @@ class InventoryAndPlanTests(unittest.TestCase):
         (self.bin / "gh").write_text(FAKE_GH, encoding="utf-8")
         (self.bin / "gh").chmod(0o755)
         self.git("init", "-q", "-b", "main", str(self.repo), cwd=self.tmp)
-        for key, value in (("user.name", "t"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")):
+        for key, value in (("user.name", "t"), ("user.email", "t@example.com")):
             self.git("config", key, value)
         self.start = self.commit("README.md", "start\n")
 
@@ -74,11 +79,12 @@ class InventoryAndPlanTests(unittest.TestCase):
         self.assertEqual([(row["kind"], row["drift"], row["own_unreviewed"]) for row in rows], [
             ("pr", "none", "-"), ("pr", "after-approval", "1"), ("pr", "no-approval", "-"), ("direct", "no-approval", "-")])
 
-        r = subprocess.run([sys.executable, str(SCRIPTS / "args.py"), str(self.work), "o/r", str(self.repo), self.start, end],
+        r = subprocess.run([sys.executable, str(SCRIPTS / "args.py"), str(self.work), "o/r", str(self.repo), self.start, end, "red: build failed"],
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         plan = json.loads(r.stdout)
         self.assertEqual(plan, json.loads((self.work / "args.json").read_text(encoding="utf-8")))
+        self.assertEqual(plan["ci"], "red: build failed")
         # One batch of code drift, one of docs drift, and one cluster for the path PRs 1 and 2 share.
         self.assertEqual([(j["step"], j["model"]) for j in plan["jobs"]], [(3, "opus"), (3, "sonnet"), (4, "opus")])
         scopes = [(self.work / "scopes" / f"{j['label']}.md").read_text(encoding="utf-8") for j in plan["jobs"]]
@@ -86,6 +92,33 @@ class InventoryAndPlanTests(unittest.TestCase):
         self.assertNotIn("#1 by ann", scopes[0])
         self.assertIn("#3 by ann", scopes[1])
         self.assertIn("- crates/a/lib.rs: #1, #2", scopes[2])
+
+    def test_plan_needs_the_ci_result(self):
+        for ci in ([], ["red"], ["failed"]):
+            r = subprocess.run([sys.executable, str(SCRIPTS / "args.py"), str(self.work), "o/r", str(self.repo), "a", "b", *ci],
+                               capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("Usage:", r.stderr)
+
+    def test_padded_counts_are_not_drift(self):
+        # macOS's wc pads its counts. A PR that only merged main after approval has no drift.
+        (self.bin / "wc").write_text('#!/bin/sh\nprintf "%8d\\n" "$(cat | grep -c "")"\n', encoding="utf-8")
+        (self.bin / "wc").chmod(0o755)
+        self.git("switch", "-q", "-c", "pr-1")
+        approved = self.commit("a.rs", "1\n")
+        (self.tmp / "1.approved").write_text(approved + "\n", encoding="utf-8")
+        self.git("switch", "-q", "main")
+        self.commit("b.rs", "1\n")
+        self.git("switch", "-q", "pr-1")
+        self.git("merge", "-q", "--no-edit", "main")
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge pull request #1 from x", "pr-1")
+        env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "FAKE_GH": str(self.tmp)}
+        r = subprocess.run([str(SCRIPTS / "inventory.sh"), self.start, "main", str(self.work / "files.tsv"), "o/r"],
+                           cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        rows = {row["pr"]: row["drift"] for row in csv.DictReader(r.stdout.splitlines(), delimiter="\t")}
+        self.assertEqual(rows["1"], "none")
 
 
 if __name__ == "__main__":

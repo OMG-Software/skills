@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Plan the reviewing-releases workflow from inventory.tsv and files.tsv.
-Usage: args.py <workdir> <owner/repo> <repo path> <from-sha> <to-sha>
+Usage: args.py <workdir> <owner/repo> <repo path> <from-sha> <to-sha> <ci>
+<ci> is CI at the to sha: "green", "red: <failing jobs, run link>" or "unknown: <why>". Red becomes a P1 finding.
 Writes one scope file per reviewer under <workdir>/scopes/ and prints the small JSON object to pass
 as the workflow's args (also saved as <workdir>/args.json)."""
 import csv, json, os, re, sys
 
-workdir, repo, repo_path, frm, to = sys.argv[1:6]
+if len(sys.argv) != 7 or not re.match(r'green$|(red|unknown): \S', sys.argv[6]):
+    sys.exit(__doc__)
+workdir, repo, repo_path, frm, to, ci = sys.argv[1:]
 DOCSY = re.compile(r'(^docs/|\.md$|\.po$|\.pot$|release-notes\.d/|log\.d/|^contributors/|ATTRIBUTION)')
 DRIFT_CAP, SEAM_CAP, DOCS_BATCH = 25, 25, 8  # code files per drift reviewer, seam paths per cluster, docs-only PRs per reviewer
 
@@ -78,7 +81,7 @@ for n, group in enumerate(pack(units, lambda u: len(u[1]), SEAM_CAP), 1):
 
 for j in jobs:
     j.pop('scope')  # the workflow finds it at <workdir>/scopes/<label>.md
-plan = {'repo': repo, 'repoPath': repo_path, 'from': frm, 'to': to, 'workdir': workdir, 'jobs': jobs,
+plan = {'repo': repo, 'repoPath': repo_path, 'from': frm, 'to': to, 'ci': ci, 'workdir': workdir, 'jobs': jobs,
         'summary': f"{len(rows)} rows; drift: {len(code_rows)} code PRs in {sum(j['step'] == 3 and j['model'] == 'opus' for j in jobs)} batches, "
                    f"{len(docs)} docs-only PRs; seams: {len(seam)} paths in {sum(j['step'] == 4 for j in jobs)} clusters, "
                    f"{len(trivial)} doc/translation seam paths left out as trivial"}

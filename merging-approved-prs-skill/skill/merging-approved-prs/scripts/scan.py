@@ -6,7 +6,6 @@ Prints a markdown report: MERGE CANDIDATES (need the light read + Martin's pick)
 FLAGGED (excluded, with reasons). Read-only: never merges, comments or pushes.
 """
 import argparse, json, re, subprocess, sys
-from collections import Counter
 
 MAX_LINES, MAX_FILES = 2500, 50
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}
@@ -28,19 +27,24 @@ NEW_CMD = re.compile(r'^\+.*CommandSpec::new\("([\w.]+)"')
 PANICKY = re.compile(r"\.unwrap\(\)|\.expect\(|\bpanic!|\bunreachable!|\btodo!|\bunimplemented!|\bunsafe\b")
 IGNORED_CHECKS = re.compile(r"^SonarCloud Scan$|^sonarcloud / SonarCloud Scan$")
 
+# Only verdicts, so a chatty reviewer's comments can't push one out of the last 100.
+REVIEWS = """reviews(last:100,states:[APPROVED,CHANGES_REQUESTED,DISMISSED]){
+   pageInfo{hasPreviousPage} nodes{state authorAssociation author{login} commit{oid}}}"""
+
 LIST_Q = """query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){
  pullRequests(states:OPEN,first:50,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){
   pageInfo{hasNextPage endCursor}
   nodes{number title isDraft headRefOid baseRefName author{login} authorAssociation
-   reviews(last:100){nodes{state authorAssociation author{login} commit{oid}}}}}}}"""
+   %REVIEWS%}}}}""".replace("%REVIEWS%", REVIEWS)
 
 DETAIL_Q = """query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){
  number title body url additions deletions changedFiles mergeable isCrossRepository headRefName headRefOid
- labels(first:20){nodes{name}}
+ author{login} %REVIEWS%
+ labels(first:100){pageInfo{hasNextPage} nodes{name}}
  files(first:100){nodes{path additions deletions changeType}}
- reviewThreads(first:100){nodes{isResolved isOutdated comments(first:1){nodes{author{login}}}}}
- commits_last:commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{
-  __typename ...on CheckRun{name conclusion status} ...on StatusContext{context state}}}}}}}}}}"""
+ reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved isOutdated comments(first:1){nodes{author{login}}}}}
+ commits_last:commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{
+  __typename ...on CheckRun{name conclusion status} ...on StatusContext{context state}}}}}}}}}}""".replace("%REVIEWS%", REVIEWS)
 
 
 def gh_graphql(query, **variables):
@@ -82,35 +86,47 @@ def approval_state(pr):
 SMALL_INTERDIFF = 20  # code lines changed since approval that a quick re-review can cover
 
 
-def code_change(git_dir, ref):
-    """The PR's net added/removed lines against main, per file, docs excluded. Line numbers and
-    context are ignored, so a rebase (or code moving under it) leaves this unchanged."""
-    base = git(git_dir, "merge-base", "origin/main", ref).stdout.strip()
-    if not base:
+DOCS_EXCLUDED = (":(exclude)ROADMAP.md", ":(exclude)README.md", ":(exclude)CHANGELOG.md", ":(exclude)docs/*.md")
+
+
+def approved_delta(git_dir, approved, head):
+    """Lines, docs excluded, by which the head differs from the approved change replayed onto the
+    head's base. 0 means exactly the approved code: only a rebase, docs or trailers changed. An edit
+    that was reordered or moved counts. None if it can't be established."""
+    old_base = git(git_dir, "merge-base", "origin/main", approved).stdout.strip()
+    new_base = git(git_dir, "merge-base", "origin/main", head).stdout.strip()
+    if not old_base or not new_base:
         return None
-    diff = git(git_dir, "diff", base, ref, "--", ".", ":(exclude)ROADMAP.md", ":(exclude)docs/*.md").stdout
-    return [l for l in diff.splitlines() if l[:1] in "+-" and not l.startswith(("+++ ", "--- "))
-            or l.startswith("diff --git")]
+    # A conflict (exit 1) still writes a tree. In docs it is excluded below; in code its markers count.
+    replay = git(git_dir, "merge-tree", "--write-tree", "--name-only", f"--merge-base={old_base}", new_base, approved)
+    if replay.returncode not in (0, 1) or not replay.stdout:
+        return None
+    diff = git(git_dir, "diff-tree", "-r", "--numstat", "--ignore-submodules=none", replay.stdout.splitlines()[0], head,
+               "--", ".", *DOCS_EXCLUDED)
+    if diff.returncode != 0:
+        return None
+    counts = [line.split("\t")[:2] for line in diff.stdout.splitlines()]
+    if any("-" in c for c in counts):  # a binary file differs
+        return None
+    # A mode change or an empty file has no lines, but it is still a change.
+    return sum(max(1, int(added) + int(removed)) for added, removed in counts)
 
 
 def approval_drift(git_dir, number, stale):
-    """(carried, small): stale approvers whose approved code change equals the head's (a rebase,
-    docs or trailers only), and {approver: n} for those within SMALL_INTERDIFF code lines."""
+    """(carried, small): stale approvers whose approved code is exactly the head's (a rebase, docs or
+    trailers only), and {approver: n} for those within SMALL_INTERDIFF code lines."""
     ref = f"refs/scan/pr-{number}"
     if git(git_dir, "fetch", "-q", "origin", f"+refs/pull/{number}/head:{ref}").returncode != 0:
         return [], {}
-    head = code_change(git_dir, ref)
     carried, small = [], {}
     for login, oid in stale:
-        if not oid or head is None:
+        if not oid:
             continue
         if git(git_dir, "cat-file", "-e", oid).returncode != 0:
             git(git_dir, "fetch", "-q", "origin", oid)
-        approved = code_change(git_dir, oid) if git(git_dir, "cat-file", "-e", oid).returncode == 0 else None
-        if approved is None:
+        delta = approved_delta(git_dir, oid, ref)
+        if delta is None:
             continue
-        # ponytail: multiset difference of lines, ignores order; good enough to size a re-review.
-        delta = sum(((Counter(head) - Counter(approved)) + (Counter(approved) - Counter(head))).values())
         if delta == 0:
             carried.append(login)
         elif delta <= SMALL_INTERDIFF:
@@ -153,6 +169,17 @@ def ci_state(d):
     if pending:
         return "pending", pending
     return "green", []
+
+
+def incomplete(d):
+    """The lists GitHub cut short, where a missing entry could hide a reason not to merge.
+    Files need no check: the size limit is lower than their page size."""
+    commits = d["commits_last"]["nodes"]
+    rollup = commits[0]["commit"]["statusCheckRollup"] if commits else None
+    lists = {"reviews": d["reviews"], "labels": d["labels"], "review threads": d["reviewThreads"],
+             "CI checks": rollup["contexts"] if rollup else {}}
+    return [name for name, c in lists.items()
+            if c.get("pageInfo", {}).get("hasNextPage") or c.get("pageInfo", {}).get("hasPreviousPage")]
 
 
 def git(git_dir, *args):
@@ -213,10 +240,17 @@ def diff_findings(repo, git_dir, number):
 def assess(repo, git_dir, pr, carried=()):
     owner, name = repo.split("/")
     d = gh_graphql(DETAIL_Q, owner=owner, name=name, n=pr["number"])["pullRequest"]
-    on_head, _, _ = approval_state(pr)
+    on_head, _, blockers = approval_state(d)
     if git_dir:  # conflict_files needs the head before main_drift fetches it
         git(git_dir, "fetch", "-q", "origin", f"+refs/pull/{pr['number']}/head:refs/scan/pr-{pr['number']}")
     flags, checks = [], []
+    # The scan takes minutes: an approval read from the list must not be reported for a later head.
+    if d["headRefOid"] != pr["headRefOid"] or approval_state(d) != approval_state(pr):
+        flags.append("head or reviews changed during the scan: rescan")
+    if blockers:
+        flags.append(f"changes requested by {', '.join(blockers)}")
+    if partial := incomplete(d):
+        flags.append(f"over 100 {', '.join(partial)}: not all were read, check by hand")
     files = d["files"]["nodes"]
     paths = [f["path"] for f in files]
     counted = sum(f["additions"] + f["deletions"] for f in files if not SIZE_EXEMPT.search(f["path"]))
@@ -259,7 +293,7 @@ def assess(repo, git_dir, pr, carried=()):
     open_threads = [t for t in d["reviewThreads"]["nodes"] if not t["isResolved"]]
     unresolved = [t for t in open_threads if not t["isOutdated"]]
     if unresolved:
-        who = sorted({(t["comments"]["nodes"] or [{}])[0].get("author", {}).get("login", "?") for t in unresolved})
+        who = sorted({((t["comments"]["nodes"] or [{}])[0].get("author") or {}).get("login", "ghost") for t in unresolved})
         flags.append(f"{len(unresolved)} unresolved review thread(s) ({', '.join(who)})")
     if outdated := len(open_threads) - len(unresolved):
         # Outdated is not addressed (#2905: the code moved, the bug stayed). The light pass checks each.
@@ -308,16 +342,13 @@ def main():
     for pr in prs:
         if pr["isDraft"] or pr["baseRefName"] != "main":
             continue
-        on_head, stale, blockers = approval_state(pr)
+        on_head, stale, _ = approval_state(pr)
         author = (pr["author"] or {}).get("login", "ghost")
         carried, small = [], {}
         if not on_head and stale and a.git_dir:
             carried, small = approval_drift(a.git_dir, pr["number"], stale)
-        if not on_head and not carried:
-            if small:
-                c = conflict_files(a.git_dir, pr["number"])
-                small_list.append((pr["number"], pr["title"], small, c))
-            elif stale:
+        if not on_head and not carried and not small:
+            if stale:
                 stale_list.append((pr["number"], pr["title"], [l for l, _ in stale]))
             continue
         if author.lower() in BLOCKED_AUTHORS:
@@ -325,11 +356,16 @@ def main():
                             "flags": ["author is PierrunoYT - flag to Martin, never merge"]})
             continue
         r = assess(a.repo, a.git_dir, pr, carried)
-        if blockers:
-            r["flags"].insert(0, f"changes requested by {', '.join(blockers)}")
+        if small and not carried:
+            # A clean re-review may promote these, so every other exclusion applies first.
+            r["delta"] = small
+            if all(f.startswith("conflicts with main") for f in r["flags"]):
+                small_list.append(r)
+                continue
+            r["checks"].append("changed since approval: " + ", ".join(f"{n} code lines since {l}'s" for l, n in small.items()))
         (flagged if r["flags"] else candidates).append(r)
 
-    print(f"# Merge scan: {a.repo}\n\n{len(prs)} open PRs; {len(candidates) + len(flagged)} approved on head.\n")
+    print(f"# Merge scan: {a.repo}\n\n{len(prs)} open PRs; {len(candidates)} candidates, {len(small_list)} changed slightly since approval, {len(flagged)} flagged.\n")
     print(f"## Candidates ({len(candidates)}): need the light read, then Martin picks\n")
     print("| PR | Title | Author | Approved by | Size | Checks |\n|---|---|---|---|---|---|")
     for r in candidates:
@@ -341,15 +377,15 @@ def main():
     print(f"\n## Docs-only conflicts ({len(docs_only)}): send the rebase-request template\n")
     print(", ".join(f"#{r['number']}" for r in docs_only) or "none")
     print(f"\n## Small change since approval ({len(small_list)}): quick re-review (Sonnet) of the interdiff\n")
-    for n, t, s, c in small_list:
-        print(f"- #{n} {t[:70]}: " + ", ".join(f"{l} approved, {d} code lines differ" for l, d in s.items())
-              + (f"; CONFLICTS: {', '.join(c[:4])} (rebase first)" if c else ""))
+    for r in small_list:
+        print(f"- #{r['number']} {r['title'][:70]}: " + ", ".join(f"{l} approved, {n} code lines differ" for l, n in r["delta"].items())
+              + "".join(f"; {f} (rebase first)" for f in r["flags"]) + "".join(f"; {c}" for c in r["checks"]))
     print(f"\n## Approval is stale - the diff changed since approval ({len(stale_list)})\n")
     print(", ".join(f"#{n}" for n, _, _ in stale_list) or "none")
     if a.json:
         with open(a.json, "w") as f:
             json.dump({"candidates": candidates, "flagged": flagged,
-                       "small_interdiff": [{"number": n, "title": t, "delta": s, "conflicts": c} for n, t, s, c in small_list],
+                       "small_interdiff": small_list,
                        "stale": [{"number": n, "title": t, "approvers": s} for n, t, s in stale_list]}, f, indent=1)
 
 

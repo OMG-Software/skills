@@ -33,12 +33,12 @@ git log --first-parent --reverse --format='%H%x09%P%x09%s' "$from..$to" | while 
   elif [[ "$approved" == "$p2" ]]; then drift=none
   elif git cat-file -e "$approved^{commit}" 2>/dev/null && git merge-base --is-ancestor "$approved" "$p2"; then
     drift=after-approval
-    own=$(git rev-list --no-merges "$approved..$p2" "^$p1" | wc -l)
+    own=$(git rev-list --count --no-merges "$approved..$p2" "^$p1")
     resolved=0
     for m in $(git rev-list --merges "$approved..$p2" "^$p1"); do
       [[ -n "$(git show --remerge-diff --format= "$m" | head -1)" ]] && resolved=$((resolved + 1))
     done
-    [[ "$own" == 0 && "$resolved" == 0 ]] && drift=none
+    [[ "$own" -eq 0 && "$resolved" -eq 0 ]] && drift=none
   else drift=rewritten
   fi
   printf 'pr\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$pr" "$author" "${sha:0:9}" "${p2:0:9}" "${approved:0:9}" "$drift" "$own" "$resolved" "$files" "$title"

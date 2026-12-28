@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Reviewing releases
 
-Every PR on main was reviewed alone. This review looks for what that leaves out: code that landed after its approval (**drift**), PRs that are each right but wrong together (**seams**), and risk areas seen whole instead of a PR at a time (**hotspots**). The verdict is **advisory**: it says Ship / Ship after fixes / Hold and lists findings; the owner decides.
+Every PR on main was reviewed alone. This review looks for what that leaves out: code that landed after its approval (**drift**), PRs that are each right but wrong together (**seams**), and risk areas seen whole instead of a PR at a time (**hotspots**). The verdict is **advisory**: it says Ship / Ship after fixes / Hold (or Incomplete, when a reviewer failed) and lists findings; the owner decides.
 
 **Static only.** Read code at the pinned sha; CI at that sha is the build and test evidence. Run no build, test or fuzz.
 
@@ -21,7 +21,7 @@ Everything goes in `<scratchpad>/release-review/<from>..<to-short>/`: `inventory
 ## Steps
 
 ### 1. Pin
-`git fetch origin main --tags`; resolve `from` and `to` to shas and use only those shas from here on (zsh: `"${TO}:path"`, never `"$TO:path"`). Record CI on `to` (`gh run list -c <to-sha>`). Main red at `to` → that failure is finding #1, P1.
+`git fetch origin main --tags`; resolve `from` and `to` to shas and use only those shas from here on (zsh: `"${TO}:path"`, never `"$TO:path"`). Record CI on `to` (`gh run list -c <to-sha>`). Main red at `to` → that failure is finding #1, P1 (the workflow adds it from the `<ci>` you pass below). Still running → wait for it.
 **Done when** both shas and the CI result are written at the top of `report.md`.
 
 ### 2. Inventory
@@ -29,7 +29,7 @@ Run, in the background and under `nice -n 19`: `~/.claude/skills/reviewing-relea
 **Done when** every first-parent commit in `from..to` is a row in `inventory.tsv` and has its paths in `files.tsv`.
 
 ### Run steps 3–8
-`python3 ~/.claude/skills/reviewing-releases/scripts/args.py <workdir> <owner/repo> <repo path> <from-sha> <to-sha>`, then start the saved workflow `reviewing-releases` with the contents of `<workdir>/args.json` as `args` (a JSON object, not a string; if the name doesn't resolve, use `scriptPath: ~/.claude/skills/reviewing-releases/workflows/reviewing-releases.js`). Before starting it, tell the owner how many reviewers its first log line will plan (drift batches, seam clusters) and that most run on Opus.
+`python3 ~/.claude/skills/reviewing-releases/scripts/args.py <workdir> <owner/repo> <repo path> <from-sha> <to-sha> <ci>`, where `<ci>` is step 1's result as `green`, `"red: <failing jobs, run link>"` or `"unknown: <why>"`, then start the saved workflow `reviewing-releases` with the contents of `<workdir>/args.json` as `args` (a JSON object, not a string; if the name doesn't resolve, use `scriptPath: ~/.claude/skills/reviewing-releases/workflows/reviewing-releases.js`). Before starting it, tell the owner how many reviewers its first log line will plan (drift batches, seam clusters) and that most run on Opus.
 The workflow batches the work, gives each reviewer the section below for its step, verifies every P1/P2 and matches issues; it returns the verdict, findings, verification counts and coverage. Steps 3–8 below are what its reviewers read: change a step here, and the workflow follows.
 
 ### 3. Drift
@@ -68,19 +68,21 @@ Then for each surviving finding search open issues and PRs (`gh issue list --sea
 From the workflow's result, write `report.md`, then show it to the owner:
 ```
 Range: <from> (<sha>) .. <to> (<sha>) — CI at to: <result, link>
-Verdict: Ship | Ship after fixes | Hold   (Hold = any confirmed P1; Ship after fixes = any confirmed P2)
+Verdict: Ship | Ship after fixes | Hold | Incomplete   (Hold = any confirmed P1; Incomplete = a reviewer or verifier failed; Ship after fixes = any confirmed P2)
 Inventory: N PRs (drift: a none, b after-approval, c no-approval, d rewritten), M direct commits
 Findings: [P1|P2|P3] file:line — step (drift #PR | seam #A×#B | hotspot <area> | sweep | claim) — Confirmed | Plausible — scenario — fix — existing issue/PR
 Verification: N sent, N confirmed, N refuted, N can't tell
 Coverage: per step, what was read in full / skimmed / not read
 Not checked: always includes "nothing built or run"
 ```
+**Incomplete** means part of the range was never read or a P1/P2 never checked: `failedReviewers` names it. Re-run the failed reviewers (below) before giving any other verdict.
+
 Offer, finding by finding, to open an issue or comment on an existing one; post nothing without the owner's yes on the exact text.
 
 ## Running it
 - The workflow runs at most 6 reviewers at once and picks models itself (Opus for drift in code, seams, hotspots, verifiers; Sonnet for docs drift, sweeps, claims, issue matching). The packing rules (about 25 code files per drift reviewer, about 25 seam paths per cluster) live in `~/.claude/skills/reviewing-releases/scripts/args.py`.
 - Reviewers fetch objects into `refs/review/*` only if needed and delete them; nothing checks out or edits the owner's tree.
-- Re-run after a stop: `Workflow({scriptPath, resumeFromRunId})` replays finished reviewers from cache.
+- Re-run after a stop or an Incomplete verdict: `Workflow({scriptPath, args, resumeFromRunId})` replays finished reviewers from cache, up to the first that failed.
 
 ## Learning from misses
 When a bug ships in a release this skill reviewed, find the step that should have caught it. If one should have, sharpen its "Done when". If none would have, add a step or a seam kind. Put the release tag in the commit that changes this skill.
