@@ -92,17 +92,20 @@ DOCS_EXCLUDED = (":(exclude)ROADMAP.md", ":(exclude)README.md", ":(exclude)CHANG
 def approved_delta(git_dir, approved, head):
     """Lines, docs excluded, by which the head differs from the approved change replayed onto the
     head's base. 0 means exactly the approved code: only a rebase, docs or trailers changed. An edit
-    that was reordered or moved counts. None if it can't be established."""
+    that was reordered or moved counts. None if it can't be established, or the replay conflicts in code."""
     old_base = git(git_dir, "merge-base", "origin/main", approved).stdout.strip()
     new_base = git(git_dir, "merge-base", "origin/main", head).stdout.strip()
     if not old_base or not new_base:
         return None
-    # A conflict (exit 1) still writes a tree. In docs it is excluded below; in code its markers count.
-    replay = git(git_dir, "merge-tree", "--write-tree", "--name-only", f"--merge-base={old_base}", new_base, approved)
-    if replay.returncode not in (0, 1) or not replay.stdout:
+    replay = git(git_dir, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z",
+                 f"--merge-base={old_base}", new_base, approved)
+    tree, *conflicts = replay.stdout.rstrip("\0").split("\0")
+    # A conflict (exit 1) still writes a tree, but without markers if one side deleted the file or it is
+    # binary. Whoever resolved one in code made a choice nobody approved; docs are excluded below.
+    in_docs = replay.returncode == 1 and conflicts and all(DOCS_ONLY.search(p) for p in conflicts)
+    if not tree or not (replay.returncode == 0 or in_docs):
         return None
-    diff = git(git_dir, "diff-tree", "-r", "--numstat", "--ignore-submodules=none", replay.stdout.splitlines()[0], head,
-               "--", ".", *DOCS_EXCLUDED)
+    diff = git(git_dir, "diff-tree", "-r", "--numstat", "--ignore-submodules=none", tree, head, "--", ".", *DOCS_EXCLUDED)
     if diff.returncode != 0:
         return None
     counts = [line.split("\t")[:2] for line in diff.stdout.splitlines()]

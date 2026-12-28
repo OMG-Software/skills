@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -125,6 +126,36 @@ class GitTests(unittest.TestCase):
         self.approved = self.commit("app.rs", functions(2, 1))
         self.commit("app.rs", functions(1, 2))
         self.assertEqual(self.drift(), ([], {"ann": 4}))
+
+    def test_code_conflicts_do_not_carry_the_approval(self):
+        # Git leaves no markers in these, so the replayed tree can equal a head that picked a side.
+        for name, approved, on_main in (("deleted on main", b"one\ntwo\nTHREE\n", None), ("binary", b"\0pr", b"\0main")):
+            with self.subTest(name):
+                path = self.origin / "app.rs"
+                self.git("switch", "-q", "-C", "pr", "main")
+                path.write_bytes(approved)
+                self.git("commit", "-q", "-am", "approved")
+                self.approved = self.git("rev-parse", "HEAD")
+                self.git("switch", "-q", "main")
+                path.write_bytes(on_main) if on_main else path.unlink()
+                self.git("commit", "-q", "-am", "main")
+                self.git("switch", "-q", "-C", "pr", "main")
+                path.write_bytes(approved)
+                self.git("add", "app.rs")
+                self.git("commit", "-q", "-m", "rebased")
+                self.assertEqual(self.drift(), ([], {}))
+                shutil.rmtree(self.clone)
+                self.git("switch", "-q", "main")
+                self.commit("app.rs", "one\ntwo\nthree\n")
+
+    def test_docs_conflict_carries_the_approval(self):
+        self.approved = self.commit("ROADMAP.md", "from the pr\n")
+        self.git("switch", "-q", "main")
+        self.commit("ROADMAP.md", "from main\n")
+        self.git("switch", "-q", "-C", "pr", "main")
+        self.commit("ROADMAP.md", "from main\nfrom the pr\n")
+        self.commit("app.rs", "one\ntwo\nTHREE\n")
+        self.assertEqual(self.drift(), (["ann"], {}))
 
     def test_mode_change_does_not_carry_the_approval(self):
         self.git("update-index", "--chmod=+x", "app.rs")
