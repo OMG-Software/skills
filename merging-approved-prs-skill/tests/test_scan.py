@@ -74,6 +74,7 @@ class GitTests(unittest.TestCase):
         self.git("init", "-q", "-b", "main", str(self.origin), cwd=tmp.name)
         for key, value in (("user.name", "t"), ("user.email", "t@example.com")):
             self.git("config", key, value)
+        self.commit("old.rs", "fn old() {\n    y.unwrap();\n}\n")
         self.commit("app.rs", "one\ntwo\nthree\n")
         self.git("switch", "-q", "-c", "pr")
         self.approved = self.commit("app.rs", "one\ntwo\nTHREE\n")
@@ -87,10 +88,28 @@ class GitTests(unittest.TestCase):
         self.git("commit", "-q", "-m", path)
         return self.git("rev-parse", "HEAD")
 
-    def drift(self):
+    def drift(self, head="pr"):
+        head = self.git("rev-parse", head)
         self.git("update-ref", "refs/pull/1/head", "pr")
         self.git("clone", "-q", str(self.origin), str(self.clone), cwd=self.origin.parent)
-        return scan.approval_drift(str(self.clone), 1, [("ann", self.approved)])
+        return scan.approval_drift(str(self.clone), 1, head, [("ann", self.approved)])
+
+    def test_a_push_during_the_scan_is_not_compared_instead_of_the_head(self):
+        # The fetched ref holds the approved code; the head GitHub reported doesn't.
+        head = self.commit("app.rs", "one\ntwo\nFOUR\n")
+        self.commit("app.rs", "one\ntwo\nTHREE\n")
+        self.assertEqual(self.drift(head), ([], {"ann": 2}))
+
+    def test_a_head_that_was_not_fetched_does_not_carry_the_approval(self):
+        self.assertEqual(self.drift("1" * 40), ([], {}))
+
+    def test_diff_findings_read_the_fetched_commit(self):
+        self.commit("src.rs", 'fn a() {\n    x.unwrap();\n}\n')
+        self.git("mv", "old.rs", "new.rs")  # a rename adds no lines
+        self.git("commit", "-q", "-m", "rename")
+        self.drift()
+        panics, commands = scan.diff_findings("o/r", str(self.clone), 1)
+        self.assertEqual((panics, commands), (["src.rs:2: x.unwrap();"], []))
 
     def test_docs_only_push_carries_the_approval(self):
         self.commit("ROADMAP.md", "done\n")
@@ -170,7 +189,7 @@ class GitTests(unittest.TestCase):
                 return subprocess.CompletedProcess(args, 128, "", "fatal") if args[0] == broken else real(git_dir, *args)
             with self.subTest(broken), mock.patch.object(scan, "git", git):
                 if self.clone.exists():
-                    self.assertEqual(scan.approval_drift(str(self.clone), 1, [("ann", self.approved)]), ([], {}))
+                    self.assertEqual(scan.approval_drift(str(self.clone), 1, self.git("rev-parse", "pr"), [("ann", self.approved)]), ([], {}))
                 else:
                     self.assertEqual(self.drift(), ([], {}))
 
@@ -211,7 +230,7 @@ class AssessmentTests(unittest.TestCase):
         self.assertIn("changed during the scan", self.flags(self.detail(headRefOid="new"))[0])
         reviews = {"pageInfo": {"hasPreviousPage": False}, "nodes": [review("ann", "APPROVED"), review("bob", "CHANGES_REQUESTED")]}
         self.assertEqual(self.flags(self.detail(reviews=reviews)),
-                         ["head or reviews changed during the scan: rescan", "changes requested by bob"])
+                         ["head or reviews changed during the scan (or the fetch failed): rescan", "changes requested by bob"])
 
     def test_lists_cut_short(self):
         cut = {"pageInfo": {"hasNextPage": True}, "nodes": []}
@@ -226,7 +245,7 @@ class AssessmentTests(unittest.TestCase):
         d = self.detail(reviewThreads={"pageInfo": {"hasNextPage": False}, "nodes": [thread]})
         self.assertEqual(self.flags(d), ["1 unresolved review thread(s) (ghost)"])
 
-    def scan_small_change(self, author="author", **changes):
+    def scan_small_change(self, author="author", fetched="head", **changes):
         """Run main() on one PR with two lines changed since its approval."""
         reviews = {"pageInfo": {"hasPreviousPage": False}, "nodes": [review("ann", "APPROVED", "old")]}
         pr = self.pr(author={"login": author}, reviews=reviews)
@@ -239,7 +258,7 @@ class AssessmentTests(unittest.TestCase):
                  mock.patch.object(scan, "approval_drift", return_value=([], {"ann": 2})), \
                  mock.patch.object(scan, "conflict_files", return_value=["app.rs"]), \
                  mock.patch.object(scan, "main_drift", return_value=(0, [])), \
-                 mock.patch.object(scan, "git"), mock.patch.object(sys, "argv", ["scan.py", "--json", str(out)]), \
+                 mock.patch.object(scan, "git", return_value=subprocess.CompletedProcess([], 0, fetched + "\n", "")), mock.patch.object(sys, "argv", ["scan.py", "--json", str(out)]), \
                  contextlib.redirect_stdout(io.StringIO()):
                 scan.main()
             result = json.loads(out.read_text(encoding="utf-8"))
@@ -248,6 +267,10 @@ class AssessmentTests(unittest.TestCase):
     def test_small_change_since_approval(self):
         self.assertEqual(self.scan_small_change(), {"small_interdiff": 1})
         self.assertEqual(self.scan_small_change(mergeable="CONFLICTING"), {"small_interdiff": 1})
+
+    def test_fetched_commit_must_be_the_assessed_head(self):
+        self.assertEqual(self.scan_small_change(fetched="new"), {"flagged": 1})
+        self.assertEqual(self.scan_small_change(fetched=""), {"flagged": 1})
 
     def test_small_change_does_not_skip_the_exclusions(self):
         self.assertEqual(self.scan_small_change(author=next(iter(scan.BLOCKED_AUTHORS))), {"flagged": 1})

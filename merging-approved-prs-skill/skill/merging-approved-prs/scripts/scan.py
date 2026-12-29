@@ -115,11 +115,11 @@ def approved_delta(git_dir, approved, head):
     return sum(max(1, int(added) + int(removed)) for added, removed in counts)
 
 
-def approval_drift(git_dir, number, stale):
-    """(carried, small): stale approvers whose approved code is exactly the head's (a rebase, docs or
-    trailers only), and {approver: n} for those within SMALL_INTERDIFF code lines."""
-    ref = f"refs/scan/pr-{number}"
-    if git(git_dir, "fetch", "-q", "origin", f"+refs/pull/{number}/head:{ref}").returncode != 0:
+def approval_drift(git_dir, number, head, stale):
+    """(carried, small): stale approvers whose approved code is exactly that of the commit `head` (a rebase,
+    docs or trailers only), and {approver: n} for those within SMALL_INTERDIFF code lines."""
+    # Compare the commit GitHub reported, not the fetched ref: a push may have moved the ref since.
+    if git(git_dir, "fetch", "-q", "origin", f"+refs/pull/{number}/head:refs/scan/pr-{number}").returncode != 0:
         return [], {}
     carried, small = [], {}
     for login, oid in stale:
@@ -127,7 +127,7 @@ def approval_drift(git_dir, number, stale):
             continue
         if git(git_dir, "cat-file", "-e", oid).returncode != 0:
             git(git_dir, "fetch", "-q", "origin", oid)
-        delta = approved_delta(git_dir, oid, ref)
+        delta = approved_delta(git_dir, oid, head)
         if delta is None:
             continue
         if delta == 0:
@@ -190,10 +190,8 @@ def git(git_dir, *args):
 
 
 def main_drift(git_dir, number, paths):
-    """Files the PR touches that changed on origin/main since the PR's merge base."""
+    """Files the PR touches that changed on origin/main since the PR's merge base. assess fetched the ref."""
     ref = f"refs/scan/pr-{number}"
-    if git(git_dir, "fetch", "-q", "origin", f"+refs/pull/{number}/head:{ref}").returncode != 0:
-        return None
     base = git(git_dir, "merge-base", "origin/main", ref).stdout.strip()
     if not base:
         return None
@@ -212,10 +210,13 @@ def test_start(git_dir, ref, path, cache={}):
 
 
 def diff_findings(repo, git_dir, number):
-    out = subprocess.run(["gh", "pr", "diff", str(number), "-R", repo], capture_output=True, text=True)
+    ref = f"refs/scan/pr-{number}"
+    if git_dir:  # the assessed head; gh would show whatever the head is by now
+        out = git(git_dir, "diff-tree", "-p", "-M", "--merge-base", "origin/main", ref)
+    else:
+        out = subprocess.run(["gh", "pr", "diff", str(number), "-R", repo], capture_output=True, text=True)
     if out.returncode != 0:
         return ["diff unavailable"], []
-    ref = f"refs/scan/pr-{number}"
     path, line_no, panics, new_cmds = "", 0, [], []
     for line in out.stdout.splitlines():
         if line.startswith("+++ "):
@@ -244,12 +245,15 @@ def assess(repo, git_dir, pr, carried=()):
     owner, name = repo.split("/")
     d = gh_graphql(DETAIL_Q, owner=owner, name=name, n=pr["number"])["pullRequest"]
     on_head, _, blockers = approval_state(d)
-    if git_dir:  # conflict_files needs the head before main_drift fetches it
-        git(git_dir, "fetch", "-q", "origin", f"+refs/pull/{pr['number']}/head:refs/scan/pr-{pr['number']}")
+    fetched = d["headRefOid"]
+    if git_dir:  # the only fetch from here on: every check below, and landing the PR, uses this ref
+        ref = f"refs/scan/pr-{pr['number']}"
+        git(git_dir, "fetch", "-q", "origin", f"+refs/pull/{pr['number']}/head:{ref}")
+        fetched = git(git_dir, "rev-parse", "--verify", "-q", ref).stdout.strip()
     flags, checks = [], []
     # The scan takes minutes: an approval read from the list must not be reported for a later head.
-    if d["headRefOid"] != pr["headRefOid"] or approval_state(d) != approval_state(pr):
-        flags.append("head or reviews changed during the scan: rescan")
+    if not d["headRefOid"] == pr["headRefOid"] == fetched or approval_state(d) != approval_state(pr):
+        flags.append("head or reviews changed during the scan (or the fetch failed): rescan")
     if blockers:
         flags.append(f"changes requested by {', '.join(blockers)}")
     if partial := incomplete(d):
@@ -349,7 +353,7 @@ def main():
         author = (pr["author"] or {}).get("login", "ghost")
         carried, small = [], {}
         if not on_head and stale and a.git_dir:
-            carried, small = approval_drift(a.git_dir, pr["number"], stale)
+            carried, small = approval_drift(a.git_dir, pr["number"], pr["headRefOid"], stale)
         if not on_head and not carried and not small:
             if stale:
                 stale_list.append((pr["number"], pr["title"], [l for l, _ in stale]))
